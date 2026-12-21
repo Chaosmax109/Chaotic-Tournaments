@@ -1,0 +1,29 @@
+:root { color-scheme: dark; --ink: #f2f5fb; --bg: #090c17; --card: #11162a; --line: #232a46; --muted: #9aa3c0; --accent: #8b7dff; --gold: #ffc83d; --bad: #ff9c94; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink); font: 16px/1.5 "Segoe UI", system-ui, sans-serif; display: grid; place-items: center; background: radial-gradient(900px 400px at 10% -10%, #8b7dff22, transparent 70%), var(--bg); }
+main { width: min(560px, calc(100vw - 2rem)); padding: 2rem 0; }
+h1 { font: 600 2.6rem Bahnschrift, "Arial Narrow", sans-serif; margin: 0; }
+.muted, small { color: var(--muted); }
+small { display: block; margin-top: .4rem; font-size: .85rem; }
+.error { color: var(--bad); border-left: 4px solid var(--bad); padding-left: .7rem; }
+ul { list-style: none; padding: 0; margin: 1.5rem 0; display: grid; gap: .5rem; }
+li { display: flex; gap: .5rem; }
+li .server { flex: 1; text-align: left; flex-direction: column; align-items: flex-start; padding: .8rem 1rem; }
+li .server strong { font: 600 1.2rem Bahnschrift, sans-serif; }
+li .server span { color: var(--muted); font-weight: 400; font-size: .9rem; }
+label { font-weight: 600; display: block; margin-bottom: .3rem; }
+.row { display: flex; gap: .5rem; }
+input { flex: 1; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--muted); border-radius: 10px; padding: .5rem .7rem; min-height: 44px; }
+button { font: inherit; font-weight: 600; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: .5rem 1rem; min-height: 44px; cursor: pointer; display: inline-flex; }
+button:hover { border-color: var(--accent); }
+button:disabled { opacity: .5; }
+.primary { background: linear-gradient(135deg, #5546e8, #1fa2ff); border-color: transparent; color: #fff; }
+:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.logo { display: block; margin-bottom: .8rem; }
+[hidden] { display: none !important; }
+#verbinden { margin: 1.5rem 0; }
+.status { display: flex; align-items: center; gap: .7rem; font-size: 1.1rem; }
+.spinner { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--accent); animation: drehen .8s linear infinite; }
+@keyframes drehen { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+.logo { border-radius: 18px; box-shadow: 0 0 40px #ff1a1a55; }

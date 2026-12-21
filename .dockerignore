@@ -1,0 +1,11 @@
+data
+node_modules
+.env
+.git
+.claude
+.mcp.json
+test
+testing
+desktop
+*.ps1
+*.bat

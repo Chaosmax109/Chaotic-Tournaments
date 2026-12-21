@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'">
+  <title>Chaotic Tournaments</title>
+  <link rel="stylesheet" href="start.css">
+  <script src="start.js" defer></script>
+</head>
+<body>
+  <main>
+    <img src="logo.png" alt="" width="96" height="96" class="logo">
+    <h1>Chaotic Tournaments</h1>
+    <section id="verbinden" hidden>
+      <p class="status" role="status"><span class="spinner" aria-hidden="true"></span> <span id="verbinde-text"></span></p>
+      <div class="row"><button id="abbrechen">Anderen Server wählen</button></div>
+    </section>
+    <p class="muted waehlen">Mit welchem Server möchtest du dich verbinden?</p>
+    <p id="fehler" class="error" role="alert" hidden></p>
+    <ul id="liste" class="waehlen"></ul>
+    <form id="neu" class="waehlen">
+      <label for="adresse">Server-Adresse</label>
+      <div class="row">
+        <input id="adresse" placeholder="z. B. turniere.meinverein.de" required autocomplete="url">
+        <button type="submit" class="primary">Verbinden</button>
+      </div>
+      <small>Die Adresse bekommst du von dem, der den Server betreibt. Einen eigenen Server richtest du mit dem Einrichtungsskript ein.</small>
+    </form>
+  </main>
+</body>
+</html>

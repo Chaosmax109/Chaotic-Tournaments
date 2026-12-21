@@ -1,0 +1,9 @@
+data
+node_modules
+.env
+desktop/node_modules
+desktop/dist
+*.crt
+.mcp.json
+.claude/
+*.log

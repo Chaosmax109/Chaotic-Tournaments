@@ -1,0 +1,30 @@
+# Eigener Turnier-Server mit Docker. Einrichten am einfachsten mit: sh server-einrichten.sh
+services:
+  turnier:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3000
+    volumes:
+      - turnierdaten:/app/data
+    ports:
+      - "${BIND:-0.0.0.0}:${PUBLIC_PORT:-3000}:3000"
+
+  # Nur mit eigener Domain (COMPOSE_PROFILES=https in .env): HTTPS mit kostenlosem Zertifikat
+  caddy:
+    image: caddy:2
+    profiles: [https]
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to turnier:3000
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddydaten:/data
+    depends_on: [turnier]
+
+volumes:
+  turnierdaten:
+  caddydaten:
