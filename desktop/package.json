@@ -1,7 +1,7 @@
 {
   "name": "chaotic-tournaments-desktop",
   "productName": "Chaotic Tournaments",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Chaotic Tournaments für Windows",
   "private": true,
   "main": "main.js",

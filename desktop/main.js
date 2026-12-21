@@ -4,8 +4,9 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 
-// Der globale Server kommt später dazu: hier eintragen, dann steht er in der Liste immer oben.
-const GLOBAL_SERVER = { name: '', url: '' };
+// Öffentlicher Server: steht in der Liste immer oben, und die App verbindet sich beim Start automatisch mit ihm,
+// solange man nicht zuletzt einen anderen Server gewählt hat.
+const GLOBAL_SERVER = { name: 'Chaotic Tournaments', url: 'https://tournaments.chaotic-fun.de' };
 // Rückkehradresse der Anmeldung. Muss in Supabase unter "Redirect URLs" eingetragen sein.
 const LOGIN_PORT = 53682;
 const LOGIN_RETURN = `http://127.0.0.1:${LOGIN_PORT}/rueckmeldung`;
@@ -172,9 +173,10 @@ function createWindow() {
       current = null;
     }
   });
-  const { last } = readServers();
-  // Beim Öffnen automatisch wieder mit dem zuletzt genutzten Server verbinden
-  win.loadFile(startPage, last ? { query: { verbinde: last } } : {});
+  const s = readServers();
+  // Beim Öffnen automatisch verbinden: mit dem zuletzt genutzten Server, sonst mit dem öffentlichen.
+  const ziel = s.last || GLOBAL_SERVER.url;
+  win.loadFile(startPage, ziel ? { query: { verbinde: ziel } } : {});
 }
 
 Menu.setApplicationMenu(Menu.buildFromTemplate([
