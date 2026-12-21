@@ -2,23 +2,25 @@
 
 Turniersoftware für jede Sportart und jedes Spiel, IRL oder Gaming.
 
+**Öffentlicher Server:** [tournaments.chaotic-fun.de](https://tournaments.chaotic-fun.de)
+
 Es gibt drei Teile:
 
 | Teil | Adresse | Wofür |
 |---|---|---|
 | Zuschauerseite | `/` | Alle öffentlichen Turniere, Spielplan, Tabellen, Turnierbaum, Anmeldung, Beamer-Ansicht. Ohne Konto. |
 | Verwaltung | `/verwaltung` | Anmelden, Turniere anlegen (über das **+**), verwalten, Ergebnisse eintragen, Helfer. |
-| Windows-App | [Releases](../../releases/latest) | Die Verwaltung als eigenes Programm. Man wählt beim Start den Server. |
+| Windows-App | [Releases](../../releases/latest) | Die Verwaltung als eigenes Programm. Verbindet sich von selbst mit dem öffentlichen Server. |
 
 **Wo liegt was?**
 - **Anmeldung:** immer über das zentrale Supabase-Projekt (E-Mail und Passwort oder Discord). Ein Konto gilt auf allen Servern.
-- **Turniere:** auf dem Server, mit dem man verbunden ist. Entweder auf einem selbst betriebenen Server (Datei oder eigene Datenbank) oder auf dem globalen Server, sobald es ihn gibt.
+- **Turniere:** auf dem Server, mit dem man verbunden ist. Entweder auf einem selbst betriebenen Server (Datei oder eigene Datenbank) oder auf dem öffentlichen Server [tournaments.chaotic-fun.de](https://tournaments.chaotic-fun.de).
 
 ## Download
 
 Die Windows-App gibt es unter [Releases](../../releases/latest):
-- `Chaotic-Tournaments-Setup-1.3.0.exe` installiert die App mit Startmenü-Eintrag.
-- `Chaotic-Tournaments-1.3.0-portable.exe` läuft ohne Installation.
+- `Chaotic-Tournaments-Setup-<Version>.exe` installiert die App mit Startmenü-Eintrag.
+- `Chaotic-Tournaments-<Version>-portable.exe` läuft ohne Installation.
 
 ## Rollen
 
@@ -63,15 +65,17 @@ Teams lassen sich unter *Teams* durchsuchen. Wer mitmachen will, stellt auf der 
 
 Download unter [Releases](../../releases/latest). Selbst gebaut landen die Dateien in `desktop/dist`.
 
-Beim Öffnen verbindet sich die App automatisch wieder mit dem zuletzt genutzten Server. Ist er nicht erreichbar, versucht sie es eine Minute lang alle 5 Sekunden.
+Beim Öffnen verbindet sich die App automatisch mit dem zuletzt genutzten Server, beim ersten Start mit dem öffentlichen Server `tournaments.chaotic-fun.de`. Ist der Server nicht erreichbar, versucht sie es eine Minute lang alle 5 Sekunden.
 
 Die App ist nicht signiert. Windows zeigt deshalb beim ersten Start „Der Computer wurde durch Windows geschützt“. Dann auf *Weitere Informationen → Trotzdem ausführen* klicken.
 
 **Dashboard:** Nur in der App gibt es das Dashboard (Menü *Chaotic Tournaments → Dashboard* oder Strg+D): Übersicht, Spieleliste mit Symbolen und Bildern, Nutzer und Rollen, Team-Rollen, Website-Texte. Betreiber sehen alle Bereiche. **Server-Manager** sehen nur die Bereiche, die der Betreiber unter *Server-Manager* freigibt (z. B. auch „Alle Turniere verwalten“ oder „Alle Teams verwalten“). Hinweis: Das ist eine Frage der Anzeige. Die Rechte prüft der Server über die Rolle, nicht darüber, ob jemand die App benutzt.
 
-Server wechseln: Menü *Chaotic Tournaments → Server wechseln*. Den globalen Server später in `desktop/main.js` bei `GLOBAL_SERVER` eintragen, dann steht er immer oben in der Liste.
+Server wechseln: Menü *Chaotic Tournaments → Server wechseln*. Der öffentliche Server steht immer oben in der Liste. Er ist in `desktop/main.js` bei `GLOBAL_SERVER` eingetragen und muss per HTTPS erreichbar sein.
 
-Neu bauen (in `desktop`): `npm install`, dann `npm run build`. Liegt der Ordner sehr tief, bricht der Installer-Bau wegen eines zu langen Pfads ab. Dann den Ordner `desktop` an einen kurzen Ort kopieren (z. B. `C:\tp`) und dort bauen.
+**Neues Release:** Versionsnummer in `desktop/package.json` erhöhen, auf GitHub ein Release mit dem Tag `v<Version>` veröffentlichen (z. B. `v1.4.0`). GitHub Actions baut dann beide .exe unter Windows und hängt sie an das Release an (`.github/workflows/release.yml`).
+
+Selbst bauen (in `desktop`): `npm install`, dann `npm run build`. Liegt der Ordner sehr tief, bricht der Installer-Bau wegen eines zu langen Pfads ab. Dann den Ordner `desktop` an einen kurzen Ort kopieren (z. B. `C:\tp`) und dort bauen.
 
 ## Entwicklung
 
@@ -83,5 +87,5 @@ Neu bauen (in `desktop`): `npm install`, dann `npm run build`. Liegt der Ordner 
 - Verschiedene Sprachen
 - Farben ändern bzw. Dark/Light Mode umschalten
 - Zwei-Faktor-Authentifizierung (2FA)
-- Öffentlicher Server, im Installer automatisch ausgewählt
+- Signierte Windows-App (ohne SmartScreen-Warnung)
 - Weitere Anmelde-Verbindungen: Google, Microsoft, Chess.com und weitere
