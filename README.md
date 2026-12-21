@@ -45,23 +45,6 @@ Danach: `/verwaltung` öffnen, anmelden, Einrichtungscode eingeben.
 | `LOGIN_PROVIDERS` | Angebotene Anmeldungen, Standard `email`. Später z. B. `email,azure,google,discord`, sobald diese in Supabase eingerichtet sind |
 | `TRUST_PROXY=1` | Nur hinter einem Reverse Proxy (z. B. Caddy, nginx) setzen |
 
-## Anmeldedienst (einmalig, für den Betreiber des Supabase-Projekts)
-
-Im Supabase-Dashboard des Projekts:
-
-1. **Project Settings → API Keys:** den *Publishable key* kopieren und in `server.js` bei `PUBLIC_KEY` eintragen (oder in `.env`). Er ist öffentlich, das ist so gedacht.
-2. **Authentication → Sign In / Providers:**
-   - *Email* aktivieren.
-   - *Azure* (= Microsoft), *Google* und *Discord* aktivieren. Für jeden braucht man eine App beim jeweiligen Anbieter (Client-ID und Secret). Als Callback-Adresse dort `https://iecdxpstijmcettrzgqz.supabase.co/auth/v1/callback` eintragen. Bei Azure als Tenant `common` nehmen, damit private und Firmenkonten gehen.
-3. **Authentication → URL Configuration → Redirect URLs:** eintragen
-   - `http://127.0.0.1:53682/rueckmeldung` (Windows-App)
-   - `http://localhost:3000/verwaltung` (eigener PC)
-   - die Adresse jedes Servers mit `/verwaltung` am Ende, z. B. `https://turniere.meinverein.de/verwaltung`, und später die des globalen Servers.
-   Bei *Site URL* die Hauptadresse eintragen; dorthin führen die Links in Bestätigungs-E-Mails.
-4. Empfohlen: unter *Authentication → Sign In / Providers → Email* „Secure password change“ einschalten.
-
-**Wichtig:** Ein selbst betriebener Server sieht die Anmeldeschlüssel seiner Nutzer und könnte damit in ihrem Namen andere Server bedienen. Man sollte sich also nur auf Servern anmelden, deren Betreiber man vertraut.
-
 ## Private Turniere
 
 Ein Turnier ohne Haken „Öffentlich“ ist privat und erscheint in keiner Liste. Jedes Turnier hat einen **Turniercode** (z. B. `KH64-VZ7C`). Die Turnierleitung kopiert ihn oder einen Einladungslink in der Übersicht. Wer den Code oben unter *Turniercode* eingibt, tritt bei. Dafür braucht man ein Konto; ohne Anmeldung wird der Code gemerkt und nach der Registrierung eingelöst.
