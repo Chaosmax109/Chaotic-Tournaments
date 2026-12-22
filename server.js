@@ -511,6 +511,12 @@ route('GET', '/api/statistik', 'mod:uebersicht', async () => {
 });
 route('POST', '/api/turniere', 'login', async ({ user, body }) => {
   limit(`neu:${user.id}`, 30, 60);
+  // Ohne eigene Punkte-Liste: die Standard-Punkte des Spiels aus der Spieleliste
+  if (!Array.isArray(body.pointRules)) {
+    const cat = await catalog();
+    const wanted = String(body.game ?? '').toLowerCase();
+    body.pointRules = cat[body.category === 'gaming' ? 'gaming' : 'irl']?.find((g) => g.name.toLowerCase() === wanted)?.points ?? [];
+  }
   const t = E.newTournament(body);
   t.links = T.cleanLinks(body.links);
   t.owner = user.id;
@@ -648,6 +654,10 @@ edit('DELETE', '/teilnehmer/:id', 'manage', (t, { p }) => E.removeParticipant(t,
 edit('PUT', '/spiele/:id/ergebnis', 'score', (t, { p, body }) => E.setResult(t, p.id, body));
 edit('DELETE', '/spiele/:id/ergebnis', 'score', (t, { p }) => E.clearResult(t, p.id));
 edit('PUT', '/spiele/:id/live', 'score', (t, { p, body }) => E.setLive(t, p.id, body.live));
+// Punkte für Aktionen: Turnierleitung und Helfer vergeben sie, die Bestenliste aktualisiert sich live
+edit('POST', '/punkte', 'score', (t, { body, user }) => { E.addPoints(t, body, user.name); });
+edit('DELETE', '/punkte/:id', 'score', (t, { p }) => E.removePoints(t, p.id));
+edit('POST', '/beenden', 'manage', (t, { body }) => E.closePoints(t, body.closed !== false));
 edit('PUT', '/spiele/:id/termin', 'manage', (t, { p, body }) => E.setSlot(t, p.id, body));
 
 // Helfer müssen sich einmal auf diesem Server angemeldet haben, damit man sie findet

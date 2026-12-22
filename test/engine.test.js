@@ -44,7 +44,7 @@ function checkSchedule(t) {
 }
 
 test('Alle Modi laufen für viele Teilnehmerzahlen bis zum Ende durch', () => {
-  for (const mode of E.MODES) for (let n = 3; n <= 33; n++) {
+  for (const mode of E.MODES.filter((m) => m !== 'punkte')) for (let n = 3; n <= 33; n++) {
     const opts = { mode, groups: n >= 12 ? 3 : n >= 4 ? 2 : 1, rounds: Math.min(5, n - 1), fields: ['1', '2', '3'] };
     const t = make(n, opts);
     E.startTournament(t);
@@ -60,7 +60,7 @@ test('Alle Modi laufen für viele Teilnehmerzahlen bis zum Ende durch', () => {
 });
 
 test('Der Stärkste gewinnt, Setzliste stimmt', () => {
-  for (const mode of E.MODES) for (const n of [4, 7, 8, 13, 16]) {
+  for (const mode of E.MODES.filter((m) => m !== 'punkte')) for (const n of [4, 7, 8, 13, 16]) {
     const t = make(n, { mode, rounds: Math.ceil(Math.log2(n)) });
     E.startTournament(t);
     const v = playAll(t, lower);
@@ -233,4 +233,24 @@ test('Kein Teilnehmerlimit (0)', () => {
   E.addParticipant(u, { name: 'A' });
   E.addParticipant(u, { name: 'B' });
   assert.throws(() => E.addParticipant(u, { name: 'C' }), /Alle Plätze/);
+});
+
+test('Punkte-Turnier: Bestenliste, Gleichstand, Beenden', () => {
+  const t = E.newTournament({ name: 'P', mode: 'punkte', pointRules: [{ name: 'Kill', points: 2 }, { name: 'Tod', points: -1 }, { name: 'Kill', points: 9 }] });
+  assert.deepEqual(t.pointRules.map((r) => r.id), ['kill', 'tod', 'kill-2']);
+  for (const n of ['A', 'B', 'C']) E.addParticipant(t, { name: n });
+  E.startTournament(t);
+  const id = (n) => t.participants.find((p) => p.name === n).id;
+  E.addPoints(t, { participant: id('A'), rule: 'kill', count: 2 });
+  E.addPoints(t, { participant: id('B'), rule: 'kill' });
+  E.addPoints(t, { participant: id('B'), rule: 'kill' });
+  E.addPoints(t, { participant: id('C'), rule: 'tod' });
+  const { board } = E.leaderboard(t);
+  assert.deepEqual(board.map((r) => [r.total, r.rank]), [[4, 1], [4, 1], [-1, 3]]);
+  assert.equal(E.view(t).finished, false);
+  E.closePoints(t, true);
+  assert.equal(E.view(t).finished, true);
+  assert.equal(E.view(t).podium.length, 3);
+  E.resetTournament(t);
+  assert.equal(t.pointLog.length, 0);
 });

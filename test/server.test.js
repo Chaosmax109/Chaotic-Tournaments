@@ -133,7 +133,7 @@ for (const kind of ['SQLite', 'Postgres']) describe(kind, () => {
     assert.equal((await anna('PUT', '/api/katalog', cat)).status, 403);
     const changed = { irl: [{ name: 'Boule', variants: [{ name: 'Triplette', entrant: 'teams', teamSize: 3, score: 'Punkte', mode: 'unsinn', minutes: 9999 }] }, { name: 'boule' }], gaming: 'kaputt' };
     const saved = (await boss('PUT', '/api/katalog', changed)).data;
-    assert.deepEqual(saved, { irl: [{ name: 'Boule', hidden: false, icon: '🏆', image: '', variants: [{ name: 'Triplette', entrant: 'teams', teamSize: 3, score: 'Punkte', draw: false, minutes: 600, mode: 'gruppen' }] }], gaming: [] });
+    assert.deepEqual(saved, { irl: [{ name: 'Boule', hidden: false, icon: '🏆', image: '', variants: [{ name: 'Triplette', entrant: 'teams', teamSize: 3, score: 'Punkte', draw: false, minutes: 600, mode: 'gruppen' }], points: [{ id: 'sieg', name: 'Sieg', points: 3 }, { id: 'unentschieden', name: 'Unentschieden', points: 1 }, { id: 'teilnahme', name: 'Teilnahme', points: 1 }] }], gaming: [] });
     assert.deepEqual((await guest('GET', '/api/katalog')).data, saved);
     assert.ok((await boss('DELETE', '/api/katalog')).data.irl.length > 5);
     const std = (await guest('GET', '/api/katalog/standard')).data;
@@ -436,6 +436,67 @@ for (const kind of ['SQLite', 'Postgres']) describe(kind, () => {
     const list = (await anna('GET', A)).data.participants;
     assert.equal(list.find((x) => x.name === 'carl').status, 'wartend');
     assert.equal(list.find((x) => x.name === 'ben').status, 'bestaetigt');
+  });
+
+  test('Punkte für Aktionen und Bestenliste', async () => {
+    const cat = (await guest('GET', '/api/katalog')).data;
+    const mc = cat.gaming.find((g) => g.name === 'Minecraft').points;
+    assert.ok(mc.some((r) => r.name === 'Bett zerstört' && r.points === 5));
+    assert.ok(cat.irl.every((g) => g.points.length > 0), 'jedes Spiel hat Standard-Punkte');
+    // Ohne eigene Liste übernimmt das Turnier die Standard-Punkte des Spiels
+    await anna('POST', '/api/turniere', { name: 'Bedwars Nacht', category: 'gaming', game: 'Minecraft', mode: 'punkte', visible: true, regOpen: true, autoConfirm: true, entrant: 'beides' });
+    const B = '/api/turniere/bedwars-nacht';
+    let t = (await anna('GET', B)).data;
+    assert.deepEqual(t.pointRules.map((r) => r.name), mc.map((r) => r.name));
+    // Eigene Punkte pro Turnier
+    const rules = t.pointRules.map((r) => (r.id === 'kill' ? { ...r, points: 2 } : r));
+    assert.equal((await anna('PUT', B, { pointRules: rules })).status, 200);
+    assert.equal((await anna('POST', B + '/punkte', { participant: 'x', rule: 'kill' })).status, 400, 'erst nach dem Start');
+    await ben('POST', B + '/selbstanmeldung');
+    await client('carl@example.org')('POST', B + '/selbstanmeldung');
+    assert.equal((await anna('POST', B + '/start')).status, 200);
+    t = (await anna('GET', B)).data;
+    assert.equal(t.matches.length, 0);
+    const id = (n) => t.participants.find((x) => x.name === n).id;
+    assert.equal((await ben('POST', B + '/punkte', { participant: id('ben'), rule: 'kill' })).status, 403, 'nur Leitung und Helfer');
+    const dora = client('dora@example.org');
+    assert.equal((await anna('POST', B + '/helfer', { who: 'dora@example.org' })).status, 200);
+    assert.equal((await dora('POST', B + '/punkte', { participant: id('ben'), rule: 'kill', count: 3 })).status, 200);
+    assert.equal((await anna('POST', B + '/punkte', { participant: id('carl'), rule: 'bett-zerstoert' })).status, 200);
+    assert.equal((await anna('POST', B + '/punkte', { participant: id('carl'), rule: 'gibts-nicht' })).status, 400);
+    let pub = (await guest('GET', B)).data.points;
+    assert.deepEqual(pub.board.map((r) => [r.name, r.total, r.rank]), [['ben', 6, 1], ['carl', 5, 2]]);
+    assert.equal(pub.board[0].counts.kill, 3);
+    assert.equal(pub.recent[0].by, undefined, 'Zuschauer sehen nicht, wer eingetragen hat');
+    assert.equal((await anna('GET', B)).data.points.recent[0].by, (await anna('GET', '/api/ich')).data.name);
+    // Rückgängig machen
+    assert.equal((await anna('DELETE', `${B}/punkte/${pub.recent[1].id}`)).status, 200);
+    pub = (await guest('GET', B)).data.points;
+    assert.deepEqual(pub.board.map((r) => [r.name, r.total]), [['carl', 5], ['ben', 0]]);
+    // Beenden: Podium aus der Bestenliste
+    assert.equal((await dora('POST', B + '/beenden')).status, 403, 'nur die Leitung beendet');
+    assert.equal((await anna('POST', B + '/beenden')).status, 200);
+    t = (await guest('GET', B)).data;
+    assert.equal(t.finished, true);
+    assert.deepEqual(t.podium, ['carl', 'ben']);
+    assert.equal((await anna('POST', B + '/punkte', { participant: id('ben'), rule: 'kill' })).status, 400, 'beendet');
+  });
+
+  test('Punkte in Teamturnieren mit Spielplan, pro Spieler', async () => {
+    await anna('POST', '/api/turniere', { name: 'CS Abend', category: 'gaming', game: 'Counter-Strike 2', mode: 'ko', visible: true, regOpen: true, autoConfirm: true, pointsOn: true, teamSize: 2 });
+    const C = '/api/turniere/cs-abend';
+    const ids = { anna: (await anna('GET', '/api/ich')).data.id, ben: (await ben('GET', '/api/ich')).data.id };
+    assert.equal((await anna('POST', C + '/teamanmeldung', { team: 'nordlichter', players: [ids.anna, ids.ben] })).status, 200);
+    await anna('POST', C + '/teilnehmer', { names: ['Gegner'] });
+    await anna('POST', C + '/start');
+    const t = (await anna('GET', C)).data;
+    assert.ok(t.matches.length > 0, 'Spielplan bleibt');
+    const team = t.participants.find((x) => x.team === 'nordlichter');
+    assert.equal((await anna('POST', C + '/punkte', { participant: team.id, player: 'ben', rule: 'kill', count: 2 })).status, 200);
+    assert.equal((await anna('POST', C + '/punkte', { participant: team.id, player: 'Fremder', rule: 'kill' })).status, 400);
+    const pts = (await guest('GET', C)).data.points;
+    assert.equal(pts.board.find((r) => r.id === team.id).total, 4);
+    assert.deepEqual(pts.players.map((r) => [r.name, r.team, r.total]), [['ben', team.name, 4]]);
   });
 
   test('Konto löschen', async () => {

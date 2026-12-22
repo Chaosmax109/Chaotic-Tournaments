@@ -50,6 +50,7 @@ const MODES = {
   liga: ['Jeder gegen jeden', 'Alle spielen gegeneinander, die Tabelle entscheidet'],
   doppelko: ['Doppel-K.-o.', 'Ausgeschieden ist man erst nach zwei Niederlagen'],
   schweizer: ['Schweizer System', 'Feste Rundenzahl, Gegner mit ähnlichem Punktestand'],
+  punkte: ['Nach Punkten (Bestenliste)', 'Kein Spielplan: Alle sammeln Punkte für Aktionen, die Bestenliste entscheidet'],
 };
 const KINDS = { irl: ['IRL', 'Vor Ort: Sport, Kneipen- und Brettspiele'], gaming: ['Gaming', 'Online oder auf der LAN'] };
 const who = (t) => (t.entrant === 'spieler' ? 'Spieler' : t.entrant === 'beides' ? 'Teilnehmer' : 'Teams');
@@ -201,7 +202,7 @@ async function render(keepScroll = false) {
         if (id !== navId) return;
         title = t.name;
         if (!MANAGE && parts[2] === 'beamer') return beamer(t);
-        page = tournamentPage(t, parts[2]);
+        page = tournamentPage(t, parts[2], parts[3]);
       }
     } else if (parts[0] === 'teams' || (parts[0] === 'team' && parts[1])) {
       page = MANAGE && !me ? loginPage() : parts[0] === 'teams' ? await teamsPage() : await teamPage(parts[1]);
@@ -453,16 +454,19 @@ function liveUpdates(slug, onChange) {
   cleanup.push(() => { closed = true; es.close(); });
 }
 
-function tournamentPage(first, tab = '') {
+function tournamentPage(first, tab = '', sub = '') {
   let t = first;
   const tabs = [['', 'Überblick']];
   if (t.started) {
-    tabs.push(['spielplan', 'Spielplan']);
+    if (t.mode !== 'punkte') tabs.push(['spielplan', 'Spielplan']);
     if (t.tables.length) tabs.push(['tabelle', t.mode === 'gruppen' ? 'Gruppen' : 'Tabelle']);
     if (t.matches.some((m) => !m.table)) tabs.push(['baum', 'Turnierbaum']);
   }
+  if (t.points && t.started) tabs.push(['bestenliste', 'Bestenliste']);
   tabs.push(['teilnehmer', who(t)]);
   if (t.regOpen || (MANAGE && t.mine?.length)) tabs.push(['anmelden', 'Anmelden']);
+  // Helfer vergeben Punkte auf einer eigenen Seite, die Turnierleitung unter „Verwalten“
+  if (MANAGE && t.canScore && !t.canManage && t.points && t.started) tabs.push(['punkte', 'Punkte vergeben']);
   if (MANAGE && t.canManage) tabs.push(['verwalten', 'Verwalten']);
   if (!tabs.some(([k]) => k === tab)) tab = '';
 
@@ -484,6 +488,7 @@ function tournamentPage(first, tab = '') {
     '': () => overview(t),
     tabelle: () => h('div', { class: 'tables' }, t.tables.map((x) => table(t, x))),
     baum: () => bracket(t),
+    bestenliste: () => leaderboardPage(t),
     teilnehmer: () => {
       const list = t.participants.filter((p) => p.status !== 'wartend');
       return list.length ? h('ol', { class: 'people card' }, list.map((p) => h('li', {},
@@ -495,7 +500,8 @@ function tournamentPage(first, tab = '') {
   let draw = () => {};
   if (tab === 'spielplan') draw = schedulePage(body, () => t);
   else if (tab === 'anmelden') body.append(MANAGE ? accountRegister(t) : registerForm(t));
-  else if (tab === 'verwalten') manage(body, t);
+  else if (tab === 'verwalten') draw = manage(body, () => t, sub);
+  else if (tab === 'punkte') { const desk = pointsDesk(() => t); body.append(desk.el); draw = desk.draw; }
   else draw = () => body.replaceChildren(views[tab]());
   drawHead();
   draw();
@@ -503,7 +509,7 @@ function tournamentPage(first, tab = '') {
     const structure = next.started !== t.started || next.regOpen !== t.regOpen;
     t = next;
     // Eingaben auf der Verwaltungs- und Anmeldeseite nicht überschreiben
-    if (structure && !['verwalten', 'anmelden'].includes(tab)) return render(true);
+    if (structure && !['verwalten', 'anmelden', 'punkte'].includes(tab)) return render(true);
     drawHead();
     draw();
   });
@@ -542,7 +548,8 @@ function overview(t) {
     t.regOpen && !MANAGE && h('section', { class: 'card row between' },
       h('p', {}, `${places(t)}.`), !full(t) && h('a', { class: 'button primary', href: `/t/${t.slug}/anmelden` }, 'Jetzt anmelden')),
     !t.started && !t.regOpen && h('section', { class: 'card' }, 'Das Turnier hat noch nicht begonnen. Der Spielplan erscheint hier, sobald es losgeht.'),
-    treeSection(t),
+    t.points && t.started && leaderboardTable(t, 10),
+    t.mode !== 'punkte' && treeSection(t),
     matchList(t, 'Läuft gerade', ms.filter((m) => m.status === 'live'), multiDay),
     matchList(t, 'Als Nächstes', open.slice(0, 6), multiDay),
     matchList(t, 'Letzte Ergebnisse', ms.filter((m) => m.status === 'fertig').reverse().slice(0, 6), multiDay));
@@ -993,7 +1000,7 @@ async function wizard() {
   const settingsStep = (kind, game, v) => {
     const t = {
       category: kind, game: game.name, variant: v.name, entrant: 'beides', teamSize: Math.max(v.teamSize, v.entrant === 'spieler' ? 2 : 1), scoreLabel: v.score, mode: v.mode,
-      name: [game.name, v.name].filter(Boolean).join(' '), maxParticipants: 16, visible: true,
+      name: [game.name, v.name].filter(Boolean).join(' '), maxParticipants: 16, visible: true, pointRules: structuredClone(game.points ?? []),
       settings: { allowDraw: v.draw, matchMin: v.minutes, regOpen: true, autoConfirm: true, fields: kind === 'irl' ? ['Feld 1', 'Feld 2'] : ['Station 1', 'Station 2'] },
     };
     step(4, 'Die wichtigsten Angaben', () => variantStep(kind, game), settingsForm(t, 'Turnier anlegen', async (values) => {
@@ -1041,13 +1048,28 @@ function settingsForm(t, label, onsave, compact = false) {
   const points = h('fieldset', {}, h('legend', {}, 'Punkte und Tabelle'), h('div', { class: 'cols' },
     field('Sieg', num('win', s.win ?? 3, 0, 100)), field('Unentschieden', num('draw', s.draw ?? 1, 0, 100)), field('Niederlage', num('loss', s.loss ?? 0, 0, 100)),
     field('Bei Punktgleichheit', select('tiebreak', [['diff', 'Differenz zuerst'], ['direkt', 'Direkter Vergleich zuerst']], s.tiebreak ?? 'diff'), 'Im Schweizer System zählt zuerst die Buchholz-Wertung.')));
+  // Punkte für Aktionen: eine Zeile pro Aktion. Die Kennung (id) bleibt beim Umbenennen erhalten, damit vergebene Punkte zählen.
+  const rules = structuredClone(t.pointRules ?? t.points?.rules ?? []);
+  const rulesBox = h('div', { class: 'rules' });
+  const drawRules = () => rulesBox.replaceChildren(...rules.map((r, i) => h('div', { class: 'rule' },
+    h('input', { value: r.name, maxlength: 40, placeholder: 'z. B. Kill', 'aria-label': 'Aktion', oninput: (e) => { r.name = e.target.value; } }),
+    h('input', { type: 'number', value: r.points, min: -1000, max: 1000, step: 1, 'aria-label': `Punkte für ${r.name || 'diese Aktion'}`, oninput: (e) => { r.points = Number(e.target.value); } }),
+    h('button', { type: 'button', class: 'ghost tiny', 'aria-label': `${r.name || 'Aktion'} entfernen`, onclick: () => { rules.splice(i, 1); drawRules(); } }, 'Entfernen'))),
+  h('button', { type: 'button', onclick: () => { rules.push({ name: '', points: 1 }); drawRules(); rulesBox.querySelector('.rule:last-of-type input')?.focus(); } }, '+ Aktion'));
+  drawRules();
+  const pointsOnBox = check('Punkte für Aktionen vergeben und eine Bestenliste zeigen (zusätzlich zum Spielplan)', 'pointsOn', s.pointsOn ?? false);
+  const pointsSet = h('fieldset', {}, h('legend', {}, 'Punkte für Aktionen'), pointsOnBox,
+    h('p', { class: 'muted' }, 'Wofür es wie viele Punkte gibt, z. B. Kill, Bett zerstört oder Tor. Negative Zahlen ziehen Punkte ab. Vorgegeben sind die Standard-Punkte des Spiels.'),
+    rulesBox);
   const update = () => {
     hint.textContent = MODES[modeSel.value][1];
     setup.querySelectorAll('[data-modes]').forEach((el) => { el.hidden = !el.dataset.modes.split(' ').includes(modeSel.value); });
     points.hidden = !['gruppen', 'liga', 'schweizer'].includes(modeSel.value);
+    const onlyPoints = modeSel.value === 'punkte';
+    pointsOnBox.hidden = onlyPoints;
+    schedule.hidden = onlyPoints;
   };
   modeSel.onchange = update;
-  update();
   const gaming = (t.category ?? 'irl') === 'gaming';
   const game = h('fieldset', {}, h('legend', {}, 'Spiel'), h('div', { class: 'cols' },
     field('Art', select('category', [['irl', 'IRL'], ['gaming', 'Gaming']], t.category ?? 'irl')),
@@ -1063,10 +1085,12 @@ function settingsForm(t, label, onsave, compact = false) {
     field('Mindestpause pro Teilnehmer (Minuten)', num('restMin', s.restMin ?? 10, 0, 600))),
   field(gaming ? 'Stationen, Server oder Konsolen' : 'Felder, Tische oder Boards', h('textarea', { name: 'fields', rows: 3, value: (s.fields ?? ['Feld 1', 'Feld 2']).join('\n') }), 'Eines pro Zeile'));
   const links = h('fieldset', {}, h('legend', {}, 'Links'), h('p', { class: 'muted' }, 'Erscheinen als Knöpfe oben auf der Turnierseite.'), linkFields(t.links));
-  const more = [game, links, setup, points, schedule];
+  update();
+  const more = [game, links, setup, points, pointsSet, schedule];
   return form(async (f) => {
     const v = Object.fromEntries(new FormData(f));
-    for (const k of ['visible', 'regOpen', 'autoConfirm', 'allowDraw', 'thirdPlace', 'reset']) if (!f.elements[k].matches(':disabled')) v[k] = f.elements[k].checked;
+    for (const k of ['visible', 'regOpen', 'autoConfirm', 'pointsOn', 'allowDraw', 'thirdPlace', 'reset']) if (!f.elements[k].matches(':disabled')) v[k] = f.elements[k].checked;
+    v.pointRules = rules.filter((r) => r.name.trim()).map((r) => ({ ...r, name: r.name.trim() }));
     v.maxParticipants = f.elements.unlimited.checked ? 0 : Number(f.elements.maxParticipants.value);
     delete v.unlimited;
     if (v.fields !== undefined) v.fields = v.fields.split('\n');
@@ -1088,31 +1112,51 @@ function settingsForm(t, label, onsave, compact = false) {
   h('div', { class: 'row end' }, submit(label)));
 }
 
-function manage(root, t) {
+function manage(root, get, sub = '') {
+  const t = get();
   const url = `/turniere/${t.slug}`;
   // Nach jeder Aktion frisch laden, damit auch Reiter und Status stimmen
   const act = async (fn, msg) => { if (await run(fn, msg)) await render(true); };
   const confirmed = t.participants.filter((p) => p.status === 'bestaetigt');
   const waiting = t.participants.filter((p) => p.status === 'wartend');
   const many = waiting.length > 1;
+  const subs = [['', 'Übersicht'], ['teilnehmer', `${who(t)}${waiting.length ? ` (${waiting.length} neu)` : ''}`],
+    t.points && ['punkte', 'Punkte'], ['helfer', 'Helfer'], ['einstellungen', 'Einstellungen']].filter(Boolean);
+  if (!subs.some(([k]) => k === sub)) sub = '';
+  const nav = h('nav', { class: 'subtabs', 'aria-label': 'Verwalten' }, subs.map(([k, label]) => h('a', {
+    href: `${BASE}/t/${t.slug}/verwalten${k && '/' + k}`, 'aria-current': k === sub ? 'page' : null,
+  }, label)));
 
+  const onlyPoints = t.mode === 'punkte';
   const control = !t.started
     ? h('section', { class: 'card' }, h('h2', {}, 'Turnier starten'),
-      h('p', {}, `${confirmed.length} ${who(t)} bestätigt. Beim Start werden Spielplan und Zeiten erstellt, die Anmeldung schließt.`),
-      waiting.length > 0 && h('p', { class: 'notice' }, `${waiting.length} Anmeldung${many ? 'en sind' : ' ist'} noch nicht bestätigt und spiel${many ? 'en' : 't'} sonst nicht mit.`),
-      h('button', { class: 'primary', onclick: () => act(() => api('POST', url + '/start'), 'Das Turnier läuft') }, 'Spielplan erstellen und starten'))
+      h('p', {}, `${confirmed.length} ${who(t)} bestätigt. ${onlyPoints ? 'Beim Start schließt die Anmeldung, danach vergibst du Punkte.' : 'Beim Start werden Spielplan und Zeiten erstellt, die Anmeldung schließt.'}`),
+      waiting.length > 0 && h('p', { class: 'notice' }, `${waiting.length} Anmeldung${many ? 'en sind' : ' ist'} noch nicht bestätigt und spiel${many ? 'en' : 't'} sonst nicht mit. `,
+        h('a', { href: `${BASE}/t/${t.slug}/verwalten/teilnehmer` }, 'Zu den Anmeldungen')),
+      h('button', { class: 'primary', onclick: () => act(() => api('POST', url + '/start'), 'Das Turnier läuft') }, onlyPoints ? 'Turnier starten' : 'Spielplan erstellen und starten'))
     : h('section', { class: 'card' }, h('h2', {}, 'Ablauf'),
-      h('p', {}, `${t.played} von ${t.total} Spielen gespielt${t.currentRound ? `, Runde ${t.currentRound} von ${t.rounds}` : ''}. Ergebnisse trägst du im Spielplan ein.`),
+      onlyPoints
+        ? h('p', {}, t.finished ? 'Das Turnier ist beendet. Die Bestenliste steht fest.' : 'Das Turnier läuft. Punkte vergibst du unter „Punkte“, die Bestenliste aktualisiert sich live.')
+        : h('p', {}, `${t.played} von ${t.total} Spielen gespielt${t.currentRound ? `, Runde ${t.currentRound} von ${t.rounds}` : ''}. Ergebnisse trägst du im Spielplan ein.`),
       h('div', { class: 'row' },
+        onlyPoints && !t.finished && h('button', { class: 'primary', onclick: async () => {
+          if (await ask('Turnier beenden?', 'Danach lassen sich keine Punkte mehr vergeben. Die ersten drei der Bestenliste stehen auf dem Podium. Du kannst es später wieder öffnen.', 'Beenden')) act(() => api('POST', url + '/beenden'), 'Turnier beendet');
+        } }, 'Turnier beenden'),
+        onlyPoints && t.finished && h('button', { onclick: () => act(() => api('POST', url + '/beenden', { closed: false }), 'Wieder geöffnet') }, 'Wieder öffnen'),
         t.mode === 'schweizer' && !t.finished && h('button', { class: 'primary', disabled: !t.canDrawRound, onclick: () => act(() => api('POST', url + '/runde'), 'Nächste Runde ausgelost') }, 'Nächste Runde auslosen'),
         t.currentRound > 1 && h('button', { onclick: () => act(() => api('DELETE', url + '/runde'), 'Auslosung zurückgenommen') }, 'Letzte Auslosung zurücknehmen'),
         h('button', {
           class: 'danger', onclick: async () => {
-            if (await ask('Turnier zurücksetzen?', 'Spielplan und alle Ergebnisse werden gelöscht. Die Teilnehmer bleiben. Das lässt sich nicht rückgängig machen.', 'Zurücksetzen')) act(() => api('POST', url + '/zuruecksetzen'), 'Turnier zurückgesetzt');
+            if (await ask('Turnier zurücksetzen?', 'Spielplan, Ergebnisse und alle vergebenen Punkte werden gelöscht. Die Teilnehmer bleiben. Das lässt sich nicht rückgängig machen.', 'Zurücksetzen')) act(() => api('POST', url + '/zuruecksetzen'), 'Turnier zurückgesetzt');
           },
         }, 'Turnier zurücksetzen')),
-      t.start && !t.finished && form((f) => act(() => api('POST', url + '/verschieben', { minutes: Number(f.minutes.value) }), 'Zeitplan verschoben'),
+      t.start && !t.finished && !onlyPoints && form((f) => act(() => api('POST', url + '/verschieben', { minutes: Number(f.minutes.value) }), 'Zeitplan verschoben'),
         h('div', { class: 'row' }, field('Alle offenen Spiele verschieben (Minuten)', num('minutes', 10, -1440, 1440), 'Negative Zahl = früher'), h('button', { type: 'submit' }, 'Verschieben'))));
+
+  const stats = h('section', { class: 'stats' },
+    [[confirmed.length, `${who(t)} bestätigt`], [waiting.length, 'Anmeldungen offen'], !onlyPoints && [`${t.played}/${t.total}`, 'Spiele gespielt'],
+      t.points && [t.points.board.reduce((n, r) => n + r.total, 0), 'Punkte insgesamt'], [(t.helpers ?? []).length, 'Helfer']]
+      .filter(Boolean).map(([n, l]) => h('div', { class: 'stat' }, h('strong', {}, String(n)), h('span', {}, l))));
 
   const editPerson = (p) => {
     const d = dialog(h('div', {}, h('h2', {}, 'Teilnehmer bearbeiten'), form(async (f) => {
@@ -1127,35 +1171,139 @@ function manage(root, t) {
   };
   const move = (p, dir) => act(() => api('PUT', `${url}/teilnehmer/${p.id}`, { move: dir }));
   const person = (p, i) => h('li', { class: 'person' },
-    h('span', { class: 'grow' }, i !== null && h('b', { class: 'muted' }, `${i + 1}. `), p.name, (p.contact || p.discord) && h('small', {}, [p.contact, p.discord && `Discord: ${p.discord}`].filter(Boolean).join(' · '))),
+    h('span', { class: 'grow' }, i !== null && h('b', { class: 'muted' }, `${i + 1}. `), p.name, (p.contact || p.discord || p.players?.length > 1) && h('small', {},
+      [p.players?.length > 1 && p.players.join(', '), p.contact, p.discord && `Discord: ${p.discord}`].filter(Boolean).join(' · '))),
     i === null && h('button', { class: 'primary', disabled: t.started, onclick: () => act(() => api('PUT', `${url}/teilnehmer/${p.id}`, { status: 'bestaetigt' }), 'Bestätigt') }, 'Bestätigen'),
     i !== null && !t.started && [h('button', { 'aria-label': `${p.name} höher setzen`, onclick: () => move(p, -1) }, '↑'), h('button', { 'aria-label': `${p.name} tiefer setzen`, onclick: () => move(p, 1) }, '↓')],
     h('button', { onclick: () => editPerson(p) }, 'Bearbeiten'),
     (i === null || !t.started) && h('button', { onclick: () => remove(p) }, i === null ? 'Ablehnen' : 'Entfernen'));
 
-  const helpers = h('section', { class: 'card' }, h('h2', {}, 'Helfer'),
-    h('p', { class: 'muted' }, 'Helfer tragen Ergebnisse ein. Sie müssen sich vorher einmal hier in der Verwaltung angemeldet haben.'),
-    h('ul', { class: 'plain' }, (t.helpers ?? []).map((x) => h('li', { class: 'person' }, h('span', { class: 'grow' }, x.name, h('small', {}, x.email)),
-      h('button', { onclick: () => act(() => api('DELETE', `${url}/helfer/${x.id}`), 'Helfer entfernt') }, 'Entfernen')))),
-    form((f) => act(() => api('POST', url + '/helfer', { who: f.who.value }), 'Helfer hinzugefügt'),
-      h('div', { class: 'row' }, field('E-Mail-Adresse oder Name', h('input', { name: 'who', required: true, maxlength: 200 })), h('button', { type: 'submit' }, 'Hinzufügen'))));
+  const pages = {
+    '': () => [stats, control, !t.visible && codeCard(t)],
+    teilnehmer: () => [
+      waiting.length ? h('section', { class: 'card' }, h('div', { class: 'row between' }, h('h2', {}, 'Offene Anmeldungen'),
+        many && !t.started && h('button', { class: 'primary', onclick: () => act(async () => { for (const p of waiting) await api('PUT', `${url}/teilnehmer/${p.id}`, { status: 'bestaetigt' }); }, 'Alle bestätigt') }, 'Alle bestätigen')),
+      h('ul', { class: 'plain' }, waiting.map((p) => person(p, null)))) : '',
+      h('section', { class: 'card' }, h('div', { class: 'row between' }, h('h2', {}, `${who(t)} (${confirmed.length})`),
+        !t.started && confirmed.length > 1 && h('button', { onclick: () => act(() => api('POST', url + '/mischen'), 'Reihenfolge ausgelost') }, 'Reihenfolge auslosen')),
+      !t.started && !onlyPoints && h('p', { class: 'muted' }, 'Die Reihenfolge ist die Setzliste: Oben stehen die Stärksten, sie treffen erst spät aufeinander.'),
+      h('ul', { class: 'plain' }, confirmed.map(person)),
+      !t.started && form((f) => act(() => api('POST', url + '/teilnehmer', { names: f.names.value.split('\n') }), 'Hinzugefügt'),
+        field('Hinzufügen', h('textarea', { name: 'names', rows: 4, required: true }), 'Ein Name pro Zeile'), h('button', { type: 'submit' }, 'Hinzufügen')))],
+    helfer: () => [h('section', { class: 'card' }, h('h2', {}, 'Helfer'),
+      h('p', { class: 'muted' }, `Helfer tragen Ergebnisse ein${t.points ? ' und vergeben Punkte' : ''}. Sie müssen sich vorher einmal hier in der Verwaltung angemeldet haben.`),
+      h('ul', { class: 'plain' }, (t.helpers ?? []).map((x) => h('li', { class: 'person' }, h('span', { class: 'grow' }, x.name, h('small', {}, x.email)),
+        h('button', { onclick: () => act(() => api('DELETE', `${url}/helfer/${x.id}`), 'Helfer entfernt') }, 'Entfernen')))),
+      form((f) => act(() => api('POST', url + '/helfer', { who: f.who.value }), 'Helfer hinzugefügt'),
+        h('div', { class: 'row' }, field('E-Mail-Adresse oder Name', h('input', { name: 'who', required: true, maxlength: 200 })), h('button', { type: 'submit' }, 'Hinzufügen'))))],
+    einstellungen: () => [
+      h('section', { class: 'card' }, h('h2', {}, 'Einstellungen'), settingsForm(t, 'Einstellungen speichern', (v) => act(() => api('PUT', url, v), 'Gespeichert'))),
+      h('section', { class: 'card row between' }, h('p', {}, 'Turnier endgültig löschen'), h('button', {
+        class: 'danger', onclick: async () => {
+          if (await ask(`„${t.name}“ löschen?`, 'Teilnehmer, Spielplan, Ergebnisse und Punkte gehen verloren. Das lässt sich nicht rückgängig machen.', 'Endgültig löschen')
+            && await run(() => api('DELETE', url), 'Turnier gelöscht')) go('/verwaltung');
+        },
+      }, 'Löschen'))],
+  };
+  if (sub === 'punkte') {
+    const desk = pointsDesk(get);
+    root.append(nav, desk.el);
+    return desk.draw;
+  }
+  root.append(nav, ...pages[sub]().filter(Boolean));
+  return () => {};
+}
 
-  root.append(control,
-    waiting.length ? h('section', { class: 'card' }, h('h2', {}, 'Offene Anmeldungen'), h('ul', { class: 'plain' }, waiting.map((p) => person(p, null)))) : '',
-    h('section', { class: 'card' }, h('div', { class: 'row between' }, h('h2', {}, `${who(t)} (${confirmed.length})`),
-      !t.started && confirmed.length > 1 && h('button', { onclick: () => act(() => api('POST', url + '/mischen'), 'Reihenfolge ausgelost') }, 'Reihenfolge auslosen')),
-    !t.started && h('p', { class: 'muted' }, 'Die Reihenfolge ist die Setzliste: Oben stehen die Stärksten, sie treffen erst spät aufeinander.'),
-    h('ul', { class: 'plain' }, confirmed.map(person)),
-    !t.started && form((f) => act(() => api('POST', url + '/teilnehmer', { names: f.names.value.split('\n') }), 'Hinzugefügt'),
-      field('Hinzufügen', h('textarea', { name: 'names', rows: 4, required: true }), 'Ein Name pro Zeile'), h('button', { type: 'submit' }, 'Hinzufügen'))),
-    helpers,
-    h('section', { class: 'card' }, h('h2', {}, 'Einstellungen'), settingsForm(t, 'Einstellungen speichern', (v) => act(() => api('PUT', url, v), 'Gespeichert'))),
-    h('section', { class: 'card row between' }, h('p', {}, 'Turnier endgültig löschen'), h('button', {
-      class: 'danger', onclick: async () => {
-        if (await ask(`„${t.name}“ löschen?`, 'Teilnehmer, Spielplan und Ergebnisse gehen verloren. Das lässt sich nicht rückgängig machen.', 'Endgültig löschen')
-          && await run(() => api('DELETE', url), 'Turnier gelöscht')) go('/verwaltung');
-      },
-    }, 'Löschen')));
+/* ---------- Punkte für Aktionen und Bestenliste ---------- */
+
+const signed = (n) => (n > 0 ? `+${n}` : String(n));
+const timeOf = (ms) => new Date(ms).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+
+function leaderboardTable(t, limit = 0, title = 'Bestenliste') {
+  const { board, rules } = t.points;
+  const rows = limit ? board.slice(0, limit) : board;
+  return h('section', { class: 'card flush' }, h('div', { class: 'row between pad-h' }, h('h2', {}, title), h('span', { class: 'livedot', title: 'Aktualisiert sich live' }, 'live')),
+    rows.length ? h('div', { class: 'scroll' }, h('table', { class: 'board' },
+      h('thead', {}, h('tr', {}, h('th', {}, '#'), h('th', { class: 'name' }, 'Name'),
+        rules.map((r) => h('th', { title: `${r.name}: ${signed(r.points)} Punkte` }, r.name)), h('th', {}, 'Punkte'))),
+      h('tbody', {}, rows.map((r) => h('tr', { class: r.total > 0 && r.rank <= 3 ? `top top${r.rank}` : '' },
+        h('td', {}, r.rank), h('td', { class: 'name' }, r.name),
+        rules.map((x) => h('td', {}, r.counts[x.id] ?? '–')), h('td', { class: 'pts' }, r.total))))))
+      : h('p', { class: 'pad muted' }, `Noch keine ${who(t)} bestätigt.`),
+    limit > 0 && board.length > limit && h('p', { class: 'foot' }, h('a', { href: `${BASE}/t/${t.slug}/bestenliste` }, `Alle ${board.length} ansehen`)));
+}
+function playersBoard(t, limit = 0) {
+  const { players, rules } = t.points;
+  const rows = limit ? players.slice(0, limit) : players;
+  return h('section', { class: 'card flush' }, h('h2', {}, 'Beste Spieler'),
+    h('div', { class: 'scroll' }, h('table', { class: 'board' },
+      h('thead', {}, h('tr', {}, h('th', {}, '#'), h('th', { class: 'name' }, 'Spieler'), h('th', { class: 'name' }, 'Team'),
+        rules.map((r) => h('th', { title: `${r.name}: ${signed(r.points)} Punkte` }, r.name)), h('th', {}, 'Punkte'))),
+      h('tbody', {}, rows.map((r) => h('tr', {}, h('td', {}, r.rank), h('td', { class: 'name' }, r.name), h('td', { class: 'name muted' }, r.team),
+        rules.map((x) => h('td', {}, r.counts[x.id] ?? '–')), h('td', { class: 'pts' }, r.total)))))));
+}
+function pointsFeed(t, undo) {
+  const list = t.points.recent;
+  return h('section', { class: 'card' }, h('h2', {}, 'Zuletzt vergeben'),
+    list.length ? h('ul', { class: 'plain feed' }, list.map((e) => h('li', { class: 'person' },
+      h('b', { class: `delta ${e.points < 0 ? 'minus' : ''}` }, signed(e.points)),
+      h('span', { class: 'grow' }, e.player ? `${e.player} (${e.team})` : e.team, h('small', {}, [`${e.rule}${e.count > 1 ? ` × ${e.count}` : ''}`, timeOf(e.at), e.by && `von ${e.by}`].filter(Boolean).join(' · '))),
+      undo && h('button', { class: 'tiny', onclick: () => run(() => api('DELETE', `/turniere/${t.slug}/punkte/${e.id}`), 'Rückgängig gemacht') }, 'Rückgängig'))))
+      : h('p', { class: 'muted' }, 'Noch keine Punkte vergeben.'));
+}
+function rulesLegend(t) {
+  return h('section', { class: 'card' }, h('h2', {}, 'So gibt es Punkte'),
+    h('ul', { class: 'chips' }, t.points.rules.map((r) => h('li', {}, r.name, h('b', {}, signed(r.points))))));
+}
+const leaderboardPage = (t) => h('div', {}, leaderboardTable(t), t.points.players.length > 0 && playersBoard(t), rulesLegend(t), pointsFeed(t, false));
+
+// Punkte vergeben: Teilnehmer (und bei Teams den Spieler) wählen, dann auf die Aktion tippen
+function pointsDesk(get) {
+  const t0 = get();
+  let pid = '';
+  let player = '';
+  const out = h('div', {});
+  const people = () => get().participants.filter((p) => p.status !== 'wartend');
+  const who0 = h('select', { 'aria-label': 'Teilnehmer' });
+  const playerSel = h('select', { 'aria-label': 'Spieler' });
+  const countIn = h('input', { type: 'number', min: 1, max: 100, value: 1, class: 'count', 'aria-label': 'Anzahl' });
+  const playerField = field('Spieler (optional)', playerSel);
+  const fillPeople = () => {
+    const list = people();
+    if (!list.some((p) => p.id === pid)) pid = list[0]?.id ?? '';
+    who0.replaceChildren(...list.map((p) => h('option', { value: p.id }, p.name)));
+    who0.value = pid;
+    const sel = list.find((p) => p.id === pid);
+    const names = sel?.players?.length > 1 ? sel.players : [];
+    if (!names.includes(player)) player = '';
+    playerSel.replaceChildren(h('option', { value: '' }, 'Ganzes Team'), ...names.map((n) => h('option', { value: n }, n)));
+    playerSel.value = player;
+    playerField.hidden = !names.length;
+  };
+  who0.onchange = () => { pid = who0.value; player = ''; fillPeople(); };
+  playerSel.onchange = () => { player = playerSel.value; };
+  const give = async (r) => {
+    const count = Math.max(1, Math.min(100, Number(countIn.value) || 1));
+    const name = player || who0.selectedOptions[0]?.textContent;
+    if (await run(() => api('POST', `/turniere/${t0.slug}/punkte`, { participant: pid, player, rule: r.id, count }), `${signed(r.points * count)} für ${name}`)) countIn.value = 1;
+  };
+  const closed = () => !get().started || (get().mode === 'punkte' && get().finished);
+  const buttons = h('div', { class: 'pointbtns' });
+  const drawButtons = () => buttons.replaceChildren(...get().points.rules.map((r) => h('button', { class: `pointbtn ${r.points < 0 ? 'minus' : ''}`, disabled: closed(), onclick: () => give(r) },
+    h('span', {}, r.name), h('b', {}, signed(r.points)))));
+  const desk = h('section', { class: 'card desk' }, h('h2', {}, 'Punkte vergeben'),
+    h('p', { class: 'muted' }, 'Wähle, wer die Punkte bekommt, und tippe auf die Aktion. Die Bestenliste aktualisiert sich bei allen sofort.'),
+    h('div', { class: 'row wrap' }, field(t0.entrant === 'spieler' ? 'Spieler' : 'Teilnehmer', who0), playerField, field('Anzahl', countIn)),
+    buttons);
+  const draw = () => {
+    const t = get();
+    fillPeople();
+    drawButtons();
+    const note = !t.started ? 'Punkte vergibst du, sobald das Turnier läuft.' : closed() ? 'Das Turnier ist beendet. Zum Weitermachen unter „Übersicht“ wieder öffnen.' : '';
+    out.replaceChildren(...[note && h('p', { class: 'notice' }, note), leaderboardTable(t), t.points.players.length > 0 && playersBoard(t), pointsFeed(t, t.canScore)].filter(Boolean));
+  };
+  draw();
+  return { el: h('div', {}, desk, out), draw };
 }
 
 /* ---------- Teams ---------- */
@@ -1624,7 +1772,14 @@ async function dashGames() {
           } }, 'Löschen'))),
       h('p', { class: 'muted' }, 'Spielarten geben die Vorgaben für neue Turniere. Beim Anlegen lässt sich alles noch ändern.'),
       ...g.variants.map(variant),
-      h('button', { class: 'addvariant', onclick: () => { g.variants.push(blank()); changed(); drawDetail(); drawList(); detail.querySelector('.variant:last-of-type input')?.focus(); } }, '+ Spielart hinzufügen'));
+      h('button', { class: 'addvariant', onclick: () => { g.variants.push(blank()); changed(); drawDetail(); drawList(); detail.querySelector('.variant:last-of-type input')?.focus(); } }, '+ Spielart hinzufügen'),
+      h('h3', {}, 'Standard-Punkte'),
+      h('p', { class: 'muted' }, 'Wofür es in Turnieren mit Punkten wie viele Punkte gibt. Neue Turniere übernehmen diese Liste, die Turnierleitung kann sie anpassen.'),
+      h('div', { class: 'rules' }, (g.points ??= []).map((r, ri) => h('div', { class: 'rule' },
+        bind(r, 'name', h('input', { value: r.name, maxlength: 40, placeholder: 'z. B. Kill', 'aria-label': 'Aktion' })),
+        bind(r, 'points', h('input', { type: 'number', min: -1000, max: 1000, value: r.points, 'aria-label': `Punkte für ${r.name}` }), true),
+        h('button', { class: 'tiny ghost', onclick: () => { g.points.splice(ri, 1); changed(); drawDetail(); } }, 'Entfernen'))),
+      h('button', { onclick: () => { g.points.push({ name: '', points: 1 }); changed(); drawDetail(); detail.querySelector('.rules .rule:last-of-type input')?.focus(); } }, '+ Aktion')));
   };
   function addGame() {
     cat[kind].unshift({ name: '', hidden: false, variants: [blank()] });
@@ -1683,7 +1838,11 @@ function beamer(first) {
     const done = ms.filter((m) => m.status === 'fertig').reverse();
     const list = [];
     if (t.podium.length) list.push(() => podium(t));
-    else {
+    if (t.points) {
+      list.push(() => leaderboardTable(t, 12));
+      if (t.points.players.length) list.push(() => playersBoard(t, 12));
+    }
+    if (t.podium.length || t.mode === 'punkte') { /* kein Spielplan */ } else {
       list.push(() => h('div', { class: 'duo' },
         h('div', {}, matchList(t, 'Läuft gerade', now.slice(0, 6)), matchList(t, 'Als Nächstes', open.slice(0, Math.max(2, 6 - now.length)))),
         h('div', {}, matchList(t, 'Letzte Ergebnisse', done.slice(0, 6)))));

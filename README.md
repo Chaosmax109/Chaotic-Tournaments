@@ -60,6 +60,15 @@ Im Dashboard unter *Website* einschalten. Danach steht *Kontakt* am Seitenende (
 
 Dafür muss im zentralen Supabase-Projekt einmal die Datei [`supabase/konto-loeschen.sql`](supabase/konto-loeschen.sql) im SQL Editor ausgeführt werden.
 
+## Punkte und Bestenliste
+
+- Beim Modus **Nach Punkten (Bestenliste)** gibt es keinen Spielplan. Alle sammeln Punkte für Aktionen, die Bestenliste entscheidet.
+- In allen anderen Modi lässt sich unter Einstellungen zusätzlich „Punkte für Aktionen“ einschalten.
+- Jedes Spiel hat Standard-Punkte, zum Beispiel Minecraft: Kill 1, Final Kill 3, Bett zerstört 5. Counter-Strike 2: Kill 2, Assist 1, Headshot 1. Der Betreiber ändert sie in der Spieleliste, jede Turnierleitung pro Turnier unter Einstellungen.
+- Punkte vergeben Turnierleitung und Helfer unter **Verwalten → Punkte**. Bei Teams geht das auch pro Spieler, dann gibt es zusätzlich „Beste Spieler“. Jeder Eintrag lässt sich rückgängig machen.
+- Die Bestenliste mit allen Teilnehmern aktualisiert sich live auf der Turnierseite, der Zuschauerseite und dem Beamer.
+- **Verwalten** ist in Untertabs aufgeteilt: Übersicht, Teilnehmer bzw. Teams, Punkte, Helfer und Einstellungen.
+
 ## Private Turniere
 
 Ein Turnier ohne Haken „Öffentlich“ ist privat und erscheint in keiner Liste. Jedes Turnier hat einen **Turniercode** (z. B. `KH64-VZ7C`). Die Turnierleitung kopiert ihn oder einen Einladungslink in der Übersicht. Wer den Code oben unter *Turniercode* eingibt, tritt bei. Dafür braucht man ein Konto; ohne Anmeldung wird der Code gemerkt und nach der Registrierung eingelöst.
