@@ -508,3 +508,11 @@ img.tmark.contain { padding: 4px; }
 .codecard code.bigcode, code.bigcode { font: 700 1.5rem/1 ui-monospace, Consolas, monospace; letter-spacing: .12em; padding: .55rem .9rem; border-radius: 10px; background: rgba(255,255,255,.06); border: 1px dashed rgba(255,255,255,.25); }
 input.codeinput { font: 700 1.4rem ui-monospace, Consolas, monospace; letter-spacing: .15em; text-transform: uppercase; text-align: center; }
 @media (max-width: 1150px) { .top nav > a, .top nav > .link { padding: .45rem .55rem; font-size: .92rem; } .top nav { gap: 0; } }
+
+/* Freigabe von E-Mail/Discord bei der Anmeldung, Konto löschen */
+.share { margin-top: .4rem; }
+.share legend { font-weight: 600; }
+.share small { display: block; margin-top: .2rem; }
+.dangerzone { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); }
+.dangerzone h2 { color: var(--bad); }
+.dangerzone ul { padding-left: 1.2rem; }

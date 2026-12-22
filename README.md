@@ -47,6 +47,14 @@ Danach: `/verwaltung` öffnen, anmelden, Einrichtungscode eingeben.
 | `LOGIN_PROVIDERS` | Angebotene Anmeldungen, Standard `email`. Später z. B. `email,azure,google,discord`, sobald diese in Supabase eingerichtet sind |
 | `TRUST_PROXY=1` | Nur hinter einem Reverse Proxy (z. B. Caddy, nginx) setzen |
 
+## Konto und Datenschutz
+
+**Kontaktdaten bei der Anmeldung:** Wer sich mit Konto zu einem Turnier anmeldet (allein oder mit Team), wählt, ob die Turnierleitung seine E-Mail-Adresse und seinen Discord-Namen sieht. Standard ist bei beiden „Nein“. Die Zuschauerseite zeigt diese Angaben nie.
+
+**Konto löschen:** Unter *Mein Konto → Konto löschen*. Gelöscht werden das Konto beim Anmeldedienst und auf dem Server, auf dem man gerade ist: Profil, Avatar, eigene Turniere und Anmeldungen zu Turnieren, die noch nicht begonnen haben. In laufenden oder beendeten Turnieren bleiben die Ergebnisse, der Name wird zu „Gelöschtes Konto“. Gegründete Teams gehen an das nächste Mitglied, ohne weitere Mitglieder werden sie gelöscht. Der einzige Betreiber eines Servers muss vorher einen anderen Betreiber ernennen.
+
+Dafür muss im zentralen Supabase-Projekt einmal die Datei [`supabase/konto-loeschen.sql`](supabase/konto-loeschen.sql) im SQL Editor ausgeführt werden.
+
 ## Private Turniere
 
 Ein Turnier ohne Haken „Öffentlich“ ist privat und erscheint in keiner Liste. Jedes Turnier hat einen **Turniercode** (z. B. `KH64-VZ7C`). Die Turnierleitung kopiert ihn oder einen Einladungslink in der Übersicht. Wer den Code oben unter *Turniercode* eingibt, tritt bei. Dafür braucht man ein Konto; ohne Anmeldung wird der Code gemerkt und nach der Registrierung eingelöst.

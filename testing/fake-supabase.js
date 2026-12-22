@@ -91,6 +91,15 @@ export async function fakeSupabase(port = 0) {
       u.identities = u.identities.filter((i) => i.identity_id !== unlink[1]);
       return send(204, {});
     }
+    // Datenbankfunktion zum Löschen des eigenen Kontos (siehe supabase/konto-loeschen.sql)
+    if (url.pathname === '/rest/v1/rpc/delete_own_account' && req.method === 'POST') {
+      const u = tokens.get(bearer);
+      if (!u) return send(401, { message: 'JWT expired' });
+      users.delete(u.email);
+      for (const [k, v] of tokens) if (v === u) tokens.delete(k);
+      for (const [k, v] of refresh) if (v === u) refresh.delete(k);
+      return send(204, {});
+    }
     if (url.pathname === '/auth/v1/logout') { tokens.delete(bearer); return send(204, {}); }
     if (url.pathname === '/auth/v1/recover') return send(200, {});
     send(404, { msg: 'not found' });

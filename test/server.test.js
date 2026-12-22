@@ -397,6 +397,74 @@ for (const kind of ['SQLite', 'Postgres']) describe(kind, () => {
     assert.equal(cat.gaming.find((g) => g.name === 'Lethal Company')?.image ?? 'steam:1966720', 'steam:1966720');
   });
 
+  test('E-Mail und Discord bekommt die Turnierleitung nur mit Freigabe', async () => {
+    const carl = client('carl@example.org');
+    const dora = client('dora@example.org');
+    if (!(await dora('GET', '/api/ich')).data.discord) auth.linkDiscord('dora@example.org', 'Dora DC');
+    const doraDiscord = (await dora('GET', '/api/ich')).data.discord;
+    assert.ok(doraDiscord);
+    await anna('POST', '/api/turniere', { name: 'Freigabe Cup', visible: true, regOpen: true, entrant: 'spieler' });
+    const F = '/api/turniere/freigabe-cup';
+    assert.equal((await ben('POST', F + '/selbstanmeldung')).status, 200);
+    assert.equal((await carl('POST', F + '/selbstanmeldung', { shareEmail: true })).status, 200);
+    assert.equal((await dora('POST', F + '/selbstanmeldung', { shareEmail: 'ja', shareDiscord: true })).status, 200);
+    const list = (await anna('GET', F)).data.participants;
+    const by = (n) => list.find((x) => x.name === n);
+    assert.equal(by('ben').contact, '', 'Standard: nichts weitergeben');
+    assert.equal(by('ben').discord, undefined);
+    assert.equal(by('carl').contact, 'carl@example.org');
+    assert.equal(by('dora').contact, '', 'nur true zählt als Freigabe');
+    assert.equal(by('dora').discord, doraDiscord);
+    const pub = JSON.stringify((await guest('GET', F)).data);
+    assert.ok(!pub.includes('carl@example.org') && !pub.includes(doraDiscord));
+  });
+
+  test('Konto löschen', async () => {
+    const eve = client('eve@example.org');
+    const eveId = (await eve('GET', '/api/ich')).data.id;
+    const benId = (await ben('GET', '/api/ich')).data.id;
+    await eve('POST', '/api/turniere', { name: 'Eves Cup', visible: true });
+    assert.equal((await eve('POST', '/api/turniere/freigabe-cup/selbstanmeldung', { shareEmail: true })).status, 200);
+    await eve('POST', '/api/teams', { name: 'Eves Team', tag: 'EVE' });
+    assert.equal((await eve('POST', '/api/teams/eves-team/mitglieder', { who: 'ben@example.org' })).status, 200);
+    await eve('POST', '/api/teams', { name: 'Eve allein' });
+    const png = 'data:image/png;base64,' + Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8cfc0f01f0005000201a5b5a5e00000000049454e44ae426082', 'hex').toString('base64');
+    const avatarId = (await eve('POST', '/api/bilder', { data: png })).data.id;
+    const logoId = (await eve('POST', '/api/bilder', { data: png })).data.id;
+    await eve('PUT', '/api/ich', { avatar: avatarId });
+    await eve('PUT', '/api/teams/eves-team', { logo: logoId });
+
+    assert.equal((await eve('DELETE', '/api/ich', {})).status, 400, 'ohne Bestätigung');
+    assert.equal((await boss('DELETE', '/api/ich', { confirm: 'LÖSCHEN' })).status, 400, 'einziger Betreiber');
+    assert.equal((await eve('DELETE', '/api/ich', { confirm: 'LÖSCHEN' })).status, 200);
+
+    assert.equal((await guest('GET', '/api/turniere/eves-cup')).status, 404, 'eigene Turniere sind weg');
+    assert.ok(!(await anna('GET', '/api/turniere/freigabe-cup')).data.participants.some((x) => x.contact === 'eve@example.org'));
+    const team = (await guest('GET', '/api/teams/eves-team')).data;
+    assert.equal(team.owner, benId, 'Team geht an das nächste Mitglied');
+    assert.deepEqual(team.members.map((m) => [m.id, m.role]), [[benId, 'captain']]);
+    assert.equal(team.logo, logoId);
+    assert.equal((await fetch(`${base}/bild/${logoId}`)).status, 200, 'Logo des Teams bleibt');
+    assert.equal((await fetch(`${base}/bild/${avatarId}`)).status, 404, 'Avatar ist gelöscht');
+    assert.equal((await guest('GET', '/api/teams/eve-allein')).status, 404, 'Team ohne weitere Mitglieder ist gelöscht');
+    assert.ok(!(await boss('GET', '/api/nutzer')).data.some((u) => u.id === eveId), 'Profil ist gelöscht');
+    assert.notEqual((await eve('GET', '/api/ich')).data.id, eveId, 'beim Anmeldedienst gelöscht: gleiche Adresse ist ein neues Konto');
+  });
+
+  test('Konto löschen in laufenden Turnieren: Ergebnisse bleiben, Name wird ersetzt', async () => {
+    const fred = client('fred@example.org');
+    await anna('POST', '/api/turniere', { name: 'Lauf Cup', visible: true, regOpen: true, entrant: 'spieler', mode: 'ko' });
+    const L = '/api/turniere/lauf-cup';
+    await fred('POST', L + '/selbstanmeldung', { shareEmail: true });
+    await anna('POST', L + '/teilnehmer', { names: ['Gegner'] });
+    for (const x of (await anna('GET', L)).data.participants) await anna('PUT', `${L}/teilnehmer/${x.id}`, { status: 'bestaetigt' });
+    assert.equal((await anna('POST', L + '/start')).status, 200);
+    assert.equal((await fred('DELETE', '/api/ich', { confirm: 'LÖSCHEN' })).status, 200);
+    const t = (await anna('GET', L)).data;
+    assert.deepEqual(t.participants.map((x) => x.name).sort(), ['Gegner', 'Gelöschtes Konto']);
+    assert.ok(!JSON.stringify(t).includes('fred'));
+  });
+
   if (kind === 'Postgres') test('Tabellen sind für die öffentliche Supabase-API gesperrt', async () => {
     const { rows } = await pglite.query("SELECT relname, relrowsecurity FROM pg_class JOIN pg_namespace n ON n.oid = relnamespace WHERE nspname = 'turnier' AND relkind = 'r'");
     assert.equal(rows.length, 5);

@@ -280,8 +280,18 @@ async function ownImage(id, user) {
   if (!IMAGE_ID.test(String(id)) || !await one('SELECT id FROM turnier.images WHERE id = $1 AND owner = $2', id, user.id)) throw new HttpError(400, 'Dieses Bild gibt es nicht.');
   return id;
 }
+async function imageInUse(id) {
+  const cat = await catalog();
+  return [...cat.irl, ...cat.gaming].some((g) => g.image === id) || (await allTeams()).some(({ team }) => team.logo === id);
+}
 route('PUT', '/api/ich', 'login', async ({ user, body }) => {
-  if (body.avatar !== undefined) await all('UPDATE turnier.profiles SET avatar = $1 WHERE id = $2', await ownImage(body.avatar, user), user.id);
+  if (body.avatar !== undefined) {
+    const next = await ownImage(body.avatar, user);
+    const old = (await one('SELECT avatar FROM turnier.profiles WHERE id = $1', user.id))?.avatar;
+    await all('UPDATE turnier.profiles SET avatar = $1 WHERE id = $2', next, user.id);
+    // Das alte Avatarbild löschen, wenn es nirgends sonst benutzt wird (Team-Logo, Spieleliste)
+    if (old && old !== next && !await imageInUse(old)) await all('DELETE FROM turnier.images WHERE id = $1 AND owner = $2', old, user.id);
+  }
   if (body.name !== undefined) {
     const name = text(body.name, 60);
     if (name.length < 2) throw new HttpError(400, 'Der Name braucht mindestens 2 Zeichen.');
@@ -290,6 +300,74 @@ route('PUT', '/api/ich', 'login', async ({ user, body }) => {
   forgetUser(user.id);
   publicCache.clear();
 });
+
+// Konto löschen: erst das Konto beim Anmeldedienst, dann alle Daten auf diesem Server
+route('DELETE', '/api/ich', 'login', async ({ req, user, body }) => {
+  if (body?.confirm !== 'LÖSCHEN') throw new HttpError(400, 'Bitte bestätige das Löschen.');
+  if (user.role === 'betreiber' && Number((await one("SELECT count(*) AS n FROM turnier.profiles WHERE role = 'betreiber'")).n) < 2) {
+    throw new HttpError(400, 'Du bist der einzige Betreiber dieses Servers. Ernenne zuerst jemand anderen zum Betreiber.');
+  }
+  const token = /^Bearer (.+)$/.exec(req.headers.authorization)[1];
+  let res;
+  try {
+    res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/delete_own_account`, {
+      method: 'POST', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(10000),
+    });
+  } catch { throw new HttpError(503, 'Die Anmeldung ist gerade nicht erreichbar. Bitte versuche es gleich noch einmal.'); }
+  if (!res.ok) throw new HttpError(503, 'Das Konto konnte beim Anmeldedienst nicht gelöscht werden. Bitte versuche es später noch einmal.');
+  forgetUser(user.id);
+  await deleteUserData(user.id);
+});
+async function deleteUserData(uid) {
+  const GONE = 'Gelöschtes Konto';
+  // Turniere: eigene löschen, sonst Anmeldungen entfernen (vor dem Start) oder unkenntlich machen (Ergebnisse bleiben)
+  for (const { slug, t } of await allTournaments()) {
+    if (t.owner === uid) { await all('DELETE FROM turnier.tournaments WHERE slug = $1', slug); changed(slug); continue; }
+    const involved = t.helpers?.includes(uid) || t.guests?.includes(uid) || t.participants.some((x) => x.by === uid || x.players?.some((y) => y.id === uid));
+    if (!involved) continue;
+    await mutate(slug, (t) => {
+      t.helpers = (t.helpers ?? []).filter((id) => id !== uid);
+      t.guests = (t.guests ?? []).filter((id) => id !== uid);
+      for (const x of [...t.participants]) {
+        const solo = !x.team && x.players?.length === 1 && x.players[0].id === uid;
+        if (solo && !t.started) { E.removeParticipant(t, x.id); continue; }
+        if (solo) {
+          let n = 1;
+          while (t.participants.some((y) => y !== x && y.name === (n === 1 ? GONE : `${GONE} ${n}`))) n++;
+          x.name = n === 1 ? GONE : `${GONE} ${n}`;
+        }
+        if (x.by === uid || solo) { delete x.by; x.contact = ''; delete x.discord; }
+        x.players = x.players?.map((y) => (y.id === uid ? { id: null, name: GONE } : y));
+      }
+    });
+  }
+  // Teams: Mitgliedschaft und Anfragen entfernen. Gegründete Teams gehen an das nächste Mitglied, ohne Mitglieder werden sie gelöscht.
+  const keepImages = new Map(); // Bild-ID -> neuer Besitzer
+  for (const { id, team } of await allTeams()) {
+    const involved = team.owner === uid || team.members.some((m) => m.id === uid) || team.requests?.some((x) => x.id === uid);
+    if (!involved) continue;
+    if (team.owner === uid && !team.members.some((m) => m.id !== uid)) { await all('DELETE FROM turnier.teams WHERE id = $1', id); continue; }
+    await mutateTeam(id, (team) => {
+      team.members = team.members.filter((m) => m.id !== uid);
+      team.requests = (team.requests ?? []).filter((x) => x.id !== uid);
+      if (team.owner === uid) {
+        const next = team.members.find((m) => m.role === 'captain') ?? team.members[0];
+        next.role = 'captain';
+        team.owner = next.id;
+      }
+      if (team.logo) keepImages.set(team.logo, team.owner);
+    });
+  }
+  // Bilder: Avatare und Logos verschwinden. Bilder in der Spieleliste und Logos weiterbestehender Teams bleiben.
+  const cat = await catalog();
+  for (const g of [...cat.irl, ...cat.gaming]) if (g.image && IMAGE_ID.test(g.image)) keepImages.set(g.image, 'server');
+  for (const { id } of await all('SELECT id FROM turnier.images WHERE owner = $1', uid)) {
+    if (keepImages.has(id)) await all('UPDATE turnier.images SET owner = $1 WHERE id = $2', keepImages.get(id), id);
+    else await all('DELETE FROM turnier.images WHERE id = $1', id);
+  }
+  await all('DELETE FROM turnier.profiles WHERE id = $1', uid);
+  publicCache.clear();
+}
 
 route('POST', '/api/einrichten', 'login', async ({ req, user, body }) => {
   limit(`setup:${clientIp(req)}`, 10, 15);
@@ -424,7 +502,12 @@ route('GET', '/api/turniere/:slug', null, async ({ p, user }) => {
   return { ...await publicView(p.slug), ...icon, mine, canManage: false, canScore: score };
 });
 
-// Anmeldung mit Konto: als Team (Spieler aus dem Team wählen) oder als einzelner Spieler
+// Anmeldung mit Konto: als Team (Spieler aus dem Team wählen) oder als einzelner Spieler.
+// E-Mail-Adresse und Discord-Name bekommt die Turnierleitung nur, wenn man sie ausdrücklich freigibt.
+const sharedContact = (user, body) => ({
+  contact: body?.shareEmail === true ? user.email : '',
+  discord: body?.shareDiscord === true ? user.discord : '',
+});
 route('POST', '/api/turniere/:slug/teamanmeldung', 'login', async ({ p, user, body }) => {
   const teamId = text(body.team, 80);
   const { team } = await loadTeam(teamId);
@@ -442,16 +525,16 @@ route('POST', '/api/turniere/:slug/teamanmeldung', 'login', async ({ p, user, bo
     const busy = new Set(t.participants.flatMap((x) => (x.players ?? []).map((y) => y.id)));
     const clash = ids.find((id) => busy.has(id));
     if (clash) throw new HttpError(400, `${names.get(clash)} spielt in diesem Turnier schon mit.`);
-    E.addParticipant(t, { name: team.name, contact: user.email, status: 'wartend', team: teamId, players: ids.map((id) => ({ id, name: names.get(id) ?? '?' })), by: user.id });
+    E.addParticipant(t, { name: team.name, ...sharedContact(user, body), status: 'wartend', team: teamId, players: ids.map((id) => ({ id, name: names.get(id) ?? '?' })), by: user.id });
   });
 });
-route('POST', '/api/turniere/:slug/selbstanmeldung', 'login', async ({ p, user }) => {
+route('POST', '/api/turniere/:slug/selbstanmeldung', 'login', async ({ p, user, body }) => {
   await mutate(p.slug, (t) => {
     if (!canSee(t, user)) throw new HttpError(404, 'Dieses Turnier gibt es nicht.');
     if (!t.regOpen || t.started) throw new HttpError(400, 'Die Anmeldung ist geschlossen.');
     if (t.entrant === 'teams') throw new HttpError(400, 'In diesem Turnier treten Teams an. Melde dein Team an.');
     if (t.participants.some((x) => x.players?.some((y) => y.id === user.id))) throw new HttpError(400, 'Du bist schon angemeldet.');
-    E.addParticipant(t, { name: user.name, contact: user.email, status: 'wartend', players: [{ id: user.id, name: user.name }], by: user.id });
+    E.addParticipant(t, { name: user.name, ...sharedContact(user, body), status: 'wartend', players: [{ id: user.id, name: user.name }], by: user.id });
   });
 });
 // Turniercode: Wer ihn eingibt (nur mit Konto), darf das private Turnier sehen und sich anmelden

@@ -815,7 +815,29 @@ function accountPage() {
     h('section', { class: 'card' }, h('h2', {}, 'Passwort ändern'), h('p', { class: 'muted' }, 'Nur für Konten mit E-Mail und Passwort.'),
       form(async (f) => {
         if (await run(async () => gotrue('PUT', '/user', { password: f.password.value }, await accessToken()), 'Passwort geändert')) f.reset();
-      }, h('div', { class: 'row' }, field('Neues Passwort', h('input', { name: 'password', type: 'password', required: true, minlength: 10, autocomplete: 'new-password' })), submit('Ändern')))));
+      }, h('div', { class: 'row' }, field('Neues Passwort', h('input', { name: 'password', type: 'password', required: true, minlength: 10, autocomplete: 'new-password' })), submit('Ändern')))),
+    h('section', { class: 'card dangerzone' }, h('h2', {}, 'Konto löschen'),
+      h('p', {}, 'Dein Konto wird endgültig gelöscht und gilt dann auf keinem Chaotic-Tournaments-Server mehr. Das lässt sich nicht rückgängig machen.'),
+      h('ul', { class: 'muted' },
+        h('li', {}, 'Auf diesem Server werden gelöscht: dein Profil, dein Avatar, deine eigenen Turniere und deine Anmeldungen zu Turnieren, die noch nicht begonnen haben.'),
+        h('li', {}, 'In laufenden oder beendeten Turnieren bleiben die Ergebnisse stehen, dein Name wird dort durch „Gelöschtes Konto“ ersetzt.'),
+        h('li', {}, 'Aus Teams wirst du entfernt. Hast du ein Team gegründet, übernimmt es das nächste Mitglied; ohne weitere Mitglieder wird es gelöscht.'),
+        h('li', {}, 'Andere Server, auf denen du warst, löschen ihre Daten erst, wenn du dich dort anmeldest und dein Konto dort löschst. Mach das also zuerst dort.')),
+      h('button', { class: 'danger', onclick: deleteAccount }, 'Konto löschen …')));
+}
+
+function deleteAccount() {
+  const input = h('input', { name: 'confirm', required: true, autocomplete: 'off', placeholder: 'LÖSCHEN' });
+  const d = dialog(h('div', {}, h('h2', {}, 'Konto endgültig löschen?'),
+    h('p', {}, 'Tippe zur Bestätigung LÖSCHEN ein.'),
+    form(async () => {
+      if (input.value.trim().toUpperCase() !== 'LÖSCHEN') return toast('Bitte tippe LÖSCHEN ein.', true);
+      if (await run(() => api('DELETE', '/ich', { confirm: 'LÖSCHEN' }), 'Dein Konto ist gelöscht')) {
+        d.close();
+        clearSession();
+        go('/verwaltung');
+      }
+    }, field('Bestätigung', input), h('div', { class: 'row end' }, h('button', { type: 'button', onclick: () => d.close() }, 'Abbrechen'), h('button', { class: 'danger' }, 'Endgültig löschen')))));
 }
 
 // Discord mit dem Konto verbinden (über Supabase), damit man sich auch mit Discord anmelden kann
@@ -1066,7 +1088,7 @@ function manage(root, t) {
   };
   const move = (p, dir) => act(() => api('PUT', `${url}/teilnehmer/${p.id}`, { move: dir }));
   const person = (p, i) => h('li', { class: 'person' },
-    h('span', { class: 'grow' }, i !== null && h('b', { class: 'muted' }, `${i + 1}. `), p.name, p.contact && h('small', {}, p.contact)),
+    h('span', { class: 'grow' }, i !== null && h('b', { class: 'muted' }, `${i + 1}. `), p.name, (p.contact || p.discord) && h('small', {}, [p.contact, p.discord && `Discord: ${p.discord}`].filter(Boolean).join(' · '))),
     i === null && h('button', { class: 'primary', disabled: t.started, onclick: () => act(() => api('PUT', `${url}/teilnehmer/${p.id}`, { status: 'bestaetigt' }), 'Bestätigt') }, 'Bestätigen'),
     i !== null && !t.started && [h('button', { 'aria-label': `${p.name} höher setzen`, onclick: () => move(p, -1) }, '↑'), h('button', { 'aria-label': `${p.name} tiefer setzen`, onclick: () => move(p, 1) }, '↓')],
     h('button', { onclick: () => editPerson(p) }, 'Bearbeiten'),
@@ -1271,6 +1293,17 @@ async function teamPage(id) {
     !MANAGE && !joinBox && h('p', { class: 'muted center' }, h('a', { href: `/verwaltung/team/${id}` }, 'Team verwalten')));
 }
 
+// Was die Turnierleitung von mir sehen darf. Standard: nichts.
+function shareBox() {
+  const email = h('input', { type: 'checkbox' });
+  const discord = h('input', { type: 'checkbox' });
+  const el = h('fieldset', { class: 'share' }, h('legend', {}, 'An die Turnierleitung weitergeben'),
+    h('label', { class: 'check' }, email, `Meine E-Mail-Adresse (${me.email || 'keine'})`),
+    me.discord && h('label', { class: 'check' }, discord, `Meinen Discord-Namen (${me.discord})`),
+    h('small', { class: 'muted' }, 'Freiwillig. Ohne Haken sieht die Turnierleitung nur deinen Namen.'));
+  return { el, value: () => ({ shareEmail: email.checked, shareDiscord: Boolean(me.discord) && discord.checked }) };
+}
+
 // Anmeldung in der Verwaltung: mit eigenem Konto oder als Team
 function accountRegister(t) {
   const box = h('div', {});
@@ -1286,9 +1319,11 @@ function accountRegister(t) {
   if (!t.regOpen) return box;
   if (t.entrant !== 'teams') {
     const done = t.mine?.some((x) => x.own && x.name === me.name) || (t.entrant === 'spieler' && t.mine?.length > 0);
+    const share = shareBox();
     box.append(h('section', { class: 'card narrow' }, h('h2', {}, 'Selbst anmelden'),
       h('p', { class: 'muted' }, `Du wirst als „${me.name}“ angemeldet. Die Turnierleitung bestätigt die Anmeldung.`),
-      h('button', { class: 'primary', disabled: done, onclick: async () => { if (await run(() => api('POST', `/turniere/${t.slug}/selbstanmeldung`), 'Angemeldet')) render(true); } },
+      !done && share.el,
+      h('button', { class: 'primary', disabled: done, onclick: async () => { if (await run(() => api('POST', `/turniere/${t.slug}/selbstanmeldung`, share.value()), 'Angemeldet')) render(true); } },
         done ? 'Du bist angemeldet' : 'Jetzt anmelden')));
     if (t.entrant === 'spieler') return box;
   }
@@ -1313,12 +1348,13 @@ function accountRegister(t) {
     const sel = select('team', teams.map((x) => [x.id, x.name]), teamId);
     sel.onchange = () => { teamId = sel.value; drawPlayers(); };
     await drawPlayers();
+    const share = shareBox();
     sec.replaceChildren(h('h2', {}, 'Mit Team anmelden'),
       h('p', { class: 'muted' }, 'Wähle dein Team und wer mitspielt. Die Turnierleitung bestätigt die Anmeldung.'),
       form(async (f) => {
         const players = [...f.querySelectorAll('.pick input:checked')].map((x) => x.value);
-        if (await run(() => api('POST', `/turniere/${t.slug}/teamanmeldung`, { team: teamId, players }), 'Team angemeldet')) render(true);
-      }, field('Team', sel), h('div', { class: 'row between' }, h('strong', {}, 'Wer spielt mit?'), count), pickers, h('div', { class: 'row end' }, submit('Team anmelden'))));
+        if (await run(() => api('POST', `/turniere/${t.slug}/teamanmeldung`, { team: teamId, players, ...share.value() }), 'Team angemeldet')) render(true);
+      }, field('Team', sel), h('div', { class: 'row between' }, h('strong', {}, 'Wer spielt mit?'), count), pickers, share.el, h('div', { class: 'row end' }, submit('Team anmelden'))));
   })().catch((e) => sec.replaceChildren(h('p', {}, e.message)));
   return box;
 }
