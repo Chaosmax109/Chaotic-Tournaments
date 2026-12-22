@@ -207,7 +207,11 @@ async function render(keepScroll = false) {
       page = MANAGE && !me ? loginPage() : parts[0] === 'teams' ? await teamsPage() : await teamPage(parts[1]);
     } else if (MANAGE) page = await managePage(parts);
     else {
-      const pages = { impressum: () => textPage('Impressum', cfg.impressum), datenschutz: () => textPage('Datenschutz', cfg.datenschutz) };
+      const pages = { 
+        impressum: () => textPage('Impressum', cfg.impressum, cfg.kontakt && h('a', { class: 'button primary', href: '/kontakt' }, 'Zum Kontaktformular')),
+        datenschutz: () => textPage('Datenschutz', cfg.datenschutz),
+        ...(cfg.kontakt ? { kontakt: contactPage } : {}),
+      };
       page = !parts.length ? await homePage() : (pages[parts[0]] ?? notFound)();
     }
   } catch (e) {
@@ -241,7 +245,7 @@ function header() {
       : [h('a', { href: '/' }, 'Turniere'), h('a', { href: '/teams' }, 'Teams'), h('a', { href: '/verwaltung/code' }, 'Turniercode'), h('a', { href: '/verwaltung', class: 'navpill' }, 'Turniere verwalten')])));
 }
 function footer() {
-  return h('footer', {}, cfg.impressum && h('a', { href: '/impressum' }, 'Impressum'), cfg.datenschutz && h('a', { href: '/datenschutz' }, 'Datenschutz'));
+  return h('footer', {}, cfg.kontakt && h('a', { href: '/kontakt' }, 'Kontakt'), cfg.impressum && h('a', { href: '/impressum' }, 'Impressum'), cfg.datenschutz && h('a', { href: '/datenschutz' }, 'Datenschutz'));
 }
 // Kürzel aus dem ersten Teil eines Namens, z. B. „Fußball · Kleinfeld“ → „FU“, „Counter-Strike 2“ → „C2“
 function initials(name) {
@@ -306,7 +310,41 @@ function uploadImage() {
 }
 
 const hero = (title, sub, ...extra) => h('section', { class: 'hero' }, h('div', {}, h('h1', {}, title), sub && h('p', {}, sub)), ...extra);
-const textPage = (title, body) => h('section', { class: 'card' }, h('h1', {}, title), h('p', { class: 'pre' }, body || 'Noch kein Text hinterlegt.'));
+const textPage = (title, body, extra) => h('section', { class: 'card' }, h('h1', {}, title), h('p', { class: 'pre' }, body || 'Noch kein Text hinterlegt.'), extra);
+
+function contactPage() {
+  const email = h('input', { name: 'email', type: 'email', maxlength: 200, autocomplete: 'email' });
+  const url = h('input', { name: 'url', maxlength: 500, placeholder: 'https://…' });
+  const topic = select('topic', Object.entries(cfg.topics), 'frage');
+  const urlField = field('Adresse des Inhalts (URL)', url);
+  const confirm = h('p', { class: 'muted' }, 'Mit dem Absenden bestätigst du, dass deine Angaben nach bestem Wissen richtig und vollständig sind. '
+    + 'Geht es um sexuellen Missbrauch von Kindern, kannst du Name und E-Mail-Adresse weglassen.');
+  // Beim Melden kommt die Adresse des Inhalts dazu, dafür ist die E-Mail-Adresse freiwillig
+  const adapt = () => {
+    const report = topic.value === 'melden';
+    urlField.hidden = confirm.hidden = !report;
+    url.required = report;
+    email.required = !report;
+  };
+  topic.onchange = adapt;
+  const box = h('section', { class: 'card narrow' }, h('h1', {}, 'Kontakt'),
+    form(async (f) => {
+      if (await run(() => api('POST', '/kontakt', Object.fromEntries(new FormData(f))))) {
+        box.replaceChildren(h('h1', {}, 'Nachricht ist da'), h('p', {}, 'Danke! Wenn du eine E-Mail-Adresse angegeben hast, antworten wir dir dorthin.'), h('p', {}, h('a', { href: '/' }, 'Zur Startseite')));
+      }
+    },
+    field('Worum geht es?', topic),
+    urlField,
+    field('Dein Name', h('input', { name: 'name', maxlength: 100, autocomplete: 'name' })),
+    field('Deine E-Mail-Adresse', email, 'Nur für die Antwort. Sie wird nicht veröffentlicht.'),
+    field('Nachricht', h('textarea', { name: 'message', rows: 7, required: true, minlength: 10, maxlength: 5000 })),
+    h('div', { class: 'hp', 'aria-hidden': 'true' }, h('input', { name: 'website', tabindex: -1, autocomplete: 'off' })),
+    confirm,
+    submit('Nachricht senden')),
+    cfg.datenschutz && h('p', { class: 'muted hint' }, 'Wie wir deine Angaben verarbeiten, steht in der ', h('a', { href: '/datenschutz' }, 'Datenschutzerklärung'), '.'));
+  adapt();
+  return box;
+}
 
 /* ---------- Formulare ---------- */
 
@@ -1369,19 +1407,20 @@ const appOnly = () => h('section', { class: 'card narrow center' }, h('div', { c
 
 // [Adresse, Name, Symbol, nötiger Bereich (null = nur Betreiber)]
 const DASH = [['', 'Übersicht', '◧', 'uebersicht'], ['spiele', 'Spiele', '🎮', 'spiele'], ['nutzer', 'Nutzer', '👥', 'nutzer'],
-  ['teamrollen', 'Team-Rollen', '🛡️', 'teamrollen'], ['website', 'Website', '🌐', 'website'], ['rechte', 'Server-Manager', '🔑', null]];
+  ['teamrollen', 'Team-Rollen', '🛡️', 'teamrollen'], ['website', 'Website', '🌐', 'website'], ['nachrichten', 'Nachrichten', '✉️', 'nachrichten'], ['rechte', 'Server-Manager', '🔑', null]];
 const ROLE_NAMES = { nutzer: 'Nutzer', manager: 'Server-Manager', betreiber: 'Betreiber' };
 
 async function dashboard(section = '') {
   const allowed = DASH.filter(([, , , mod]) => (mod ? me.modules.includes(mod) : me.role === 'betreiber'));
   if (!allowed.length) return notFound();
   if (!allowed.some(([k]) => k === section)) section = allowed[0][0];
-  const pages = { '': dashOverview, spiele: dashGames, nutzer: dashUsers, teamrollen: dashTeamRoles, website: dashWebsite, rechte: dashRights };
+  const pages = { '': dashOverview, spiele: dashGames, nutzer: dashUsers, teamrollen: dashTeamRoles, website: dashWebsite, nachrichten: dashMessages, rechte: dashRights };
   const content = await pages[section]();
+  const open = me.modules.includes('nachrichten') ? (await api('GET', '/nachrichten')).length : 0;
   return h('div', { class: 'dash' },
     h('aside', { class: 'dashnav' }, h('p', { class: 'eyebrow' }, ROLE_NAMES[me.role]),
       h('nav', { 'aria-label': 'Dashboard' }, allowed.map(([k, label, icon]) => h('a', { href: `/verwaltung/server${k && '/' + k}`, 'aria-current': k === section ? 'page' : null },
-        h('span', { class: 'ico', 'aria-hidden': 'true' }, icon), label)))),
+        h('span', { class: 'ico', 'aria-hidden': 'true' }, icon), label, k === 'nachrichten' && open > 0 && h('span', { class: 'badge open', title: 'Offene Nachrichten' }, open))))),
     h('div', { class: 'dashmain' }, content));
 }
 
@@ -1465,12 +1504,32 @@ async function dashRights() {
     h('p', { class: 'muted' }, 'Betreiber haben immer alle Bereiche. Server-Manager können keine Betreiber ernennen.'));
 }
 
+async function dashMessages() {
+  const list = await api('GET', '/nachrichten');
+  const when = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+  const done = async (m) => {
+    if (await ask('Nachricht löschen?', 'Lösche sie, sobald das Anliegen erledigt ist. Das lässt sich nicht rückgängig machen.', 'Löschen')
+      && await run(() => api('DELETE', `/nachrichten/${m.id}`), 'Gelöscht')) render(true);
+  };
+  return h('div', {}, hero('Nachrichten', 'Offene Nachrichten aus dem Kontaktformular. Antworte per E-Mail und lösche sie, wenn sie erledigt sind.'),
+    !cfg.kontakt && h('p', { class: 'muted' }, 'Das Kontaktformular ist aus. Einschalten kannst du es unter „Website“.'),
+    list.length ? list.map((m) => h('section', { class: 'card' },
+      h('h2', {}, cfg.topics[m.topic] ?? m.topic),
+      h('small', { class: 'muted' }, when.format(new Date(m.created))),
+      h('p', { class: 'pre' }, [m.name || 'Ohne Namen', m.email || 'ohne E-Mail-Adresse', m.url && `Inhalt: ${m.url}`].filter(Boolean).join('\n')),
+      h('p', { class: 'pre' }, m.message),
+      h('div', { class: 'row end' },
+        m.email && h('button', { onclick: () => run(() => navigator.clipboard.writeText(m.email), 'E-Mail-Adresse kopiert') }, 'E-Mail-Adresse kopieren'),
+        h('button', { class: 'danger', onclick: () => done(m) }, 'Erledigt, löschen')))) : h('section', { class: 'card' }, h('p', { class: 'muted' }, 'Keine offenen Nachrichten.')));
+}
+
 async function dashWebsite() {
   return h('div', {}, hero('Website', 'Name, Impressum und Datenschutzerklärung der Zuschauerseite.'),
     h('section', { class: 'card' }, form(async (f) => { if (await run(() => api('PUT', '/website', Object.fromEntries(new FormData(f))), 'Gespeichert')) render(true); },
       field('Name der Website', h('input', { name: 'siteName', value: cfg.siteName, required: true, maxlength: 60 })),
       field('Impressum', h('textarea', { name: 'impressum', rows: 6, value: cfg.impressum })),
       field('Datenschutzerklärung', h('textarea', { name: 'datenschutz', rows: 8, value: cfg.datenschutz }), 'Beide Texte erscheinen als Link am Seitenende, sobald sie ausgefüllt sind.'),
+      check('Kontaktformular anzeigen (Nachrichten erscheinen im Dashboard unter „Nachrichten“)', 'kontakt', cfg.kontakt),
       h('div', { class: 'row end' }, submit('Speichern')))));
 }
 

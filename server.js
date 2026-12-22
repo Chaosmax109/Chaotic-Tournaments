@@ -6,6 +6,7 @@ import * as E from './lib/engine.js';
 import { openStore } from './lib/store.js';
 import { DEFAULT_CATALOG, normalizeCatalog, IMAGE_ID, STEAM_IMAGE, WEB_IMAGES, RENAMED } from './lib/catalog.js';
 import * as T from './lib/teams.js';
+import { openMailer } from './lib/mail.js';
 
 const ROOT = import.meta.dirname;
 const ENV_FILE = path.join(ROOT, '.env');
@@ -43,6 +44,11 @@ class HttpError extends Error {
 const text = (v, max) => String(v ?? '').trim().slice(0, max);
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 
+let sendMail = null;
+try {
+  sendMail = openMailer({ url: process.env.SMTP_URL, to: process.env.KONTAKT_MAIL, from: process.env.KONTAKT_VON });
+} catch (err) { console.error(`\n  E-Mail-Versand ist aus: ${err.message}\n`); }
+
 /* ---------- Datenbank ---------- */
 
 const store = await openStore({
@@ -77,7 +83,7 @@ async function teamRoles() {
 // Bereiche des Dashboards. Betreiber haben alle, Server-Manager die vom Betreiber freigegebenen.
 const MODULES = {
   uebersicht: 'Übersicht mit Zahlen', spiele: 'Spieleliste bearbeiten', nutzer: 'Nutzer sehen und Server-Manager ernennen',
-  website: 'Website-Texte', teamrollen: 'Team-Rollen und ihre Rechte', turniere: 'Alle Turniere verwalten', teams: 'Alle Teams verwalten',
+  website: 'Website-Texte', nachrichten: 'Nachrichten aus dem Kontaktformular', teamrollen: 'Team-Rollen und ihre Rechte', turniere: 'Alle Turniere verwalten', teams: 'Alle Teams verwalten',
 };
 async function managerModules() {
   const raw = (await settings()).managerModule;
@@ -263,10 +269,13 @@ const route = (method, pattern, role, handler) => {
   routes.push({ method, re, keys, role, handler });
 };
 
+// Anliegen im Kontaktformular
+const TOPICS = { frage: 'Allgemeine Frage', melden: 'Rechtswidrigen Inhalt melden', datenschutz: 'Datenschutz' };
+
 route('GET', '/api/config', null, async () => {
   const s = await settings();
   return {
-    siteName: siteNameOf(s), impressum: s.impressum ?? '', datenschutz: s.datenschutz ?? '',
+    siteName: siteNameOf(s), impressum: s.impressum ?? '', datenschutz: s.datenschutz ?? '', kontakt: s.kontakt === '1', topics: TOPICS,
     supabaseUrl: SUPABASE_URL, supabaseKey: SUPABASE_KEY, providers: SUPABASE_KEY ? await loginProviders() : [], setup: await needsSetup(),
     teamPerms: T.TEAM_PERMS, linkKinds: T.LINK_KINDS, modules: MODULES,
     webImages: Object.fromEntries(Object.entries(WEB_IMAGES).map(([k, v]) => [k, { name: v.name, fit: v.fit, bg: v.bg }])),
@@ -407,7 +416,31 @@ route('PUT', '/api/website', 'mod:website', async ({ body }) => {
   if (!name) throw new HttpError(400, 'Bitte gib einen Namen für die Website ein.');
   await setSetting('siteName', name);
   for (const k of ['impressum', 'datenschutz']) await setSetting(k, text(body[k], 30000));
+  await setSetting('kontakt', body.kontakt ? '1' : '');
 });
+
+route('POST', '/api/kontakt', null, async ({ req, body }) => {
+  if ((await settings()).kontakt !== '1') throw new HttpError(404, 'Auf diesem Server gibt es kein Kontaktformular.');
+  if (body.website) return; // unsichtbares Feld, das nur Spam-Bots ausfüllen
+  const topic = Object.hasOwn(TOPICS, body.topic) ? body.topic : 'frage';
+  const msg = { topic, name: text(body.name, 100).replace(/\s+/g, ' '), email: text(body.email, 200), url: topic === 'melden' ? text(body.url, 500) : '', message: text(body.message, 5000) };
+  // Meldungen rechtswidriger Inhalte gehen auch ohne E-Mail-Adresse
+  if (!msg.email && topic !== 'melden') throw new HttpError(400, 'Bitte gib deine E-Mail-Adresse an, damit wir antworten können.');
+  if (msg.email && !/^[^\s@<>,;:"()]+@[^\s@<>,;:"()]+\.[^\s@<>,;:"()]+$/.test(msg.email)) throw new HttpError(400, 'Diese E-Mail-Adresse ist ungültig.');
+  if (topic === 'melden' && !msg.url) throw new HttpError(400, 'Bitte gib die Adresse des Inhalts an.');
+  if (msg.message.length < 10) throw new HttpError(400, 'Bitte beschreibe dein Anliegen etwas genauer.');
+  limit(`kontakt:${clientIp(req)}`, 5, 60);
+  limit('kontakt', 200, 60); // Schutz vor Massennachrichten von vielen Adressen
+  await all('INSERT INTO turnier.messages (id, created, data) VALUES ($1, $2, $3)', randomUUID(), Date.now(), JSON.stringify(msg));
+  // Die Nachricht ist gespeichert. Ob der Versand klappt, soll niemanden warten lassen.
+  sendMail?.({
+    subject: `${TOPICS[topic]} (Kontaktformular)`, replyTo: msg.email,
+    text: [`Anliegen: ${TOPICS[topic]}`, `Name: ${msg.name || '–'}`, `E-Mail: ${msg.email || '–'}`, ...(msg.url ? [`Inhalt: ${msg.url}`] : []), '', msg.message].join('\n'),
+  }).catch((err) => console.error('Kontaktformular: E-Mail nicht verschickt:', err.message));
+});
+route('GET', '/api/nachrichten', 'mod:nachrichten', async () => (await all('SELECT id, created, data FROM turnier.messages ORDER BY created DESC, id LIMIT 500'))
+  .map(({ id, created, data }) => ({ ...JSON.parse(data), id, created: Number(created) })));
+route('DELETE', '/api/nachrichten/:id', 'mod:nachrichten', async ({ p }) => { await all('DELETE FROM turnier.messages WHERE id = $1', p.id); });
 
 route('GET', '/api/katalog', null, () => catalog());
 route('GET', '/api/katalog/standard', null, () => normalizeCatalog(DEFAULT_CATALOG));

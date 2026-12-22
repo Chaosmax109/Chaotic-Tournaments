@@ -45,7 +45,12 @@ Danach: `/verwaltung` öffnen, anmelden, Einrichtungscode eingeben.
 | `SETUP_CODE` | Fester Einrichtungscode (sonst bei jedem Start neu) |
 | `SUPABASE_PUBLISHABLE_KEY` | Öffentlicher Schlüssel des Anmeldedienstes. Entfällt, wenn er in `server.js` bei `PUBLIC_KEY` steht |
 | `LOGIN_PROVIDERS` | Angebotene Anmeldungen, Standard `email`. Später z. B. `email,azure,google,discord`, sobald diese in Supabase eingerichtet sind |
+| `SMTP_URL`, `KONTAKT_MAIL` | Schickt Nachrichten aus dem Kontaktformular zusätzlich per E-Mail an `KONTAKT_MAIL`, z. B. `smtp://name%40domain.de:PASSWORT@mail.domain.de:587`. Verschlüsselung ist Pflicht (`smtp://` mit STARTTLS, `smtps://` mit TLS). Absender ist der SMTP-Benutzer oder `KONTAKT_VON` |
 | `TRUST_PROXY=1` | Nur hinter einem Reverse Proxy (z. B. Caddy, nginx) setzen |
+
+## Kontaktformular
+
+Im Dashboard unter *Website* einschalten. Danach steht *Kontakt* am Seitenende (`/kontakt`), und das Impressum verlinkt darauf. Nachrichten erscheinen im Dashboard unter *Nachrichten*, bis sie jemand als erledigt löscht. Mit `SMTP_URL` und `KONTAKT_MAIL` kommen sie zusätzlich per E-Mail. Server-Manager sehen sie nur, wenn der Betreiber den Bereich freigibt.
 
 ## Konto und Datenschutz
 
