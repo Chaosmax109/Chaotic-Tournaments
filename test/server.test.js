@@ -5,12 +5,15 @@ import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import { fakeSupabase } from '../testing/fake-supabase.js';
+import { fakeSmtp } from '../testing/fake-smtp.js';
 
 for (const kind of ['SQLite', 'Postgres']) describe(kind, () => {
-  let pglite, socket, proc, base, auth;
+  let pglite, socket, proc, base, auth, smtp;
+  const mails = [];
 
   before(async () => {
     auth = await fakeSupabase();
+    smtp = await fakeSmtp(mails);
     let url = '';
     if (kind === 'Postgres') {
       pglite = await PGlite.create();
@@ -19,7 +22,8 @@ for (const kind of ['SQLite', 'Postgres']) describe(kind, () => {
       url = 'postgresql://postgres:postgres@127.0.0.1:54329/postgres';
     }
     proc = spawn(process.execPath, [path.join(import.meta.dirname, '..', 'server.js')], {
-      env: { ...process.env, PORT: '0', HOST: '127.0.0.1', DB_FILE: ':memory:', DATABASE_URL: url, SETUP_CODE: '424242', SUPABASE_URL: auth.url, SUPABASE_PUBLISHABLE_KEY: 'test-key' },
+      env: { ...process.env, PORT: '0', HOST: '127.0.0.1', DB_FILE: ':memory:', DATABASE_URL: url, SETUP_CODE: '424242', SUPABASE_URL: auth.url, SUPABASE_PUBLISHABLE_KEY: 'test-key',
+        SMTP_URL: `smtp://127.0.0.1:${smtp.address().port}`, KONTAKT_MAIL: 'team@example.org', KONTAKT_VON: '' },
     });
     base = await new Promise((resolve, reject) => {
       proc.stdout.on('data', (d) => { const m = /http:\/\/localhost:\d+/.exec(d); if (m) resolve(m[0].replace('localhost', '127.0.0.1')); });
@@ -32,6 +36,7 @@ for (const kind of ['SQLite', 'Postgres']) describe(kind, () => {
     proc.kill();
     await gone;
     await auth.close();
+    smtp.close();
     await socket?.stop();
     await pglite?.close();
   });
@@ -479,9 +484,35 @@ for (const kind of ['SQLite', 'Postgres']) describe(kind, () => {
     assert.ok(!JSON.stringify(t).includes('fred'));
   });
 
+  test('Kontaktformular: erst nach dem Einschalten, Nachricht im Dashboard und per E-Mail', async () => {
+    const msg = { topic: 'frage', name: 'Gast\nBcc: x@example.org', email: 'gast@example.org', message: 'Wann startet das nächste Turnier?' };
+    assert.equal((await guest('POST', '/api/kontakt', msg)).status, 404);
+    await boss('PUT', '/api/website', { siteName: 'Mein Cup', kontakt: 'on' });
+    assert.equal((await guest('GET', '/api/config')).data.kontakt, true);
+    assert.equal((await guest('POST', '/api/kontakt', { ...msg, email: '' })).status, 400);
+    assert.equal((await guest('POST', '/api/kontakt', { ...msg, email: 'a@b.de, c@d.de' })).status, 400);
+    assert.equal((await guest('POST', '/api/kontakt', { ...msg, topic: 'melden' })).status, 400, 'Meldung braucht eine Adresse');
+    assert.equal((await guest('POST', '/api/kontakt', { ...msg, website: 'spam' })).status, 200);
+    assert.equal((await guest('POST', '/api/kontakt', msg)).status, 200);
+    assert.equal((await guest('POST', '/api/kontakt', { topic: 'melden', url: 'https://example.org/t/x', message: 'Dieses Bild ist verboten.' })).status, 200, 'Meldung ohne E-Mail');
+    assert.equal((await guest('GET', '/api/nachrichten')).status, 401);
+    assert.equal((await anna('GET', '/api/nachrichten')).status, 403);
+    const list = (await boss('GET', '/api/nachrichten')).data;
+    assert.deepEqual(list.map((m) => m.topic).sort(), ['frage', 'melden'], 'Spam wird verworfen');
+    for (let i = 0; i < 50 && mails.length < 2; i++) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(mails.length, 2);
+    const mail = mails.find((m) => /Reply-To: gast@example\.org/.test(m));
+    assert.match(mail, /^To: team@example\.org\r$/m);
+    assert.doesNotMatch(mail, /^Bcc:/m);
+    for (const m of list) assert.equal((await boss('DELETE', `/api/nachrichten/${m.id}`)).status, 200);
+    assert.deepEqual((await boss('GET', '/api/nachrichten')).data, []);
+    for (let i = 0; i < 3; i++) await guest('POST', '/api/kontakt', msg);
+    assert.equal((await guest('POST', '/api/kontakt', msg)).status, 429);
+  });
+
   if (kind === 'Postgres') test('Tabellen sind für die öffentliche Supabase-API gesperrt', async () => {
     const { rows } = await pglite.query("SELECT relname, relrowsecurity FROM pg_class JOIN pg_namespace n ON n.oid = relnamespace WHERE nspname = 'turnier' AND relkind = 'r'");
-    assert.equal(rows.length, 5);
+    assert.equal(rows.length, 6);
     assert.ok(rows.every((r) => r.relrowsecurity));
   });
 });
