@@ -59,6 +59,8 @@ Dafür muss im zentralen Supabase-Projekt einmal die Datei [`supabase/konto-loes
 
 Ein Turnier ohne Haken „Öffentlich“ ist privat und erscheint in keiner Liste. Jedes Turnier hat einen **Turniercode** (z. B. `KH64-VZ7C`). Die Turnierleitung kopiert ihn oder einen Einladungslink in der Übersicht. Wer den Code oben unter *Turniercode* eingibt, tritt bei. Dafür braucht man ein Konto; ohne Anmeldung wird der Code gemerkt und nach der Registrierung eingelöst.
 
+Unter *Einstellungen* legt die Turnierleitung fest, ob Online-Anmeldungen **automatisch bestätigt** werden (Standard bei neuen Turnieren aus dem **+**-Assistenten) oder ob sie jede Anmeldung selbst bestätigt.
+
 Bei „Es treten an“ gibt es *Teams und Einzelspieler* (Standard), *Nur Teams* und *Nur einzelne Spieler*.
 
 ## Teams

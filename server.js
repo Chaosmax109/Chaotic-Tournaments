@@ -504,6 +504,7 @@ route('GET', '/api/turniere/:slug', null, async ({ p, user }) => {
 
 // Anmeldung mit Konto: als Team (Spieler aus dem Team wählen) oder als einzelner Spieler.
 // E-Mail-Adresse und Discord-Name bekommt die Turnierleitung nur, wenn man sie ausdrücklich freigibt.
+const regStatus = (t) => (t.autoConfirm ? 'bestaetigt' : 'wartend');
 const sharedContact = (user, body) => ({
   contact: body?.shareEmail === true ? user.email : '',
   discord: body?.shareDiscord === true ? user.discord : '',
@@ -525,7 +526,7 @@ route('POST', '/api/turniere/:slug/teamanmeldung', 'login', async ({ p, user, bo
     const busy = new Set(t.participants.flatMap((x) => (x.players ?? []).map((y) => y.id)));
     const clash = ids.find((id) => busy.has(id));
     if (clash) throw new HttpError(400, `${names.get(clash)} spielt in diesem Turnier schon mit.`);
-    E.addParticipant(t, { name: team.name, ...sharedContact(user, body), status: 'wartend', team: teamId, players: ids.map((id) => ({ id, name: names.get(id) ?? '?' })), by: user.id });
+    E.addParticipant(t, { name: team.name, ...sharedContact(user, body), status: regStatus(t), team: teamId, players: ids.map((id) => ({ id, name: names.get(id) ?? '?' })), by: user.id });
   });
 });
 route('POST', '/api/turniere/:slug/selbstanmeldung', 'login', async ({ p, user, body }) => {
@@ -534,7 +535,7 @@ route('POST', '/api/turniere/:slug/selbstanmeldung', 'login', async ({ p, user, 
     if (!t.regOpen || t.started) throw new HttpError(400, 'Die Anmeldung ist geschlossen.');
     if (t.entrant === 'teams') throw new HttpError(400, 'In diesem Turnier treten Teams an. Melde dein Team an.');
     if (t.participants.some((x) => x.players?.some((y) => y.id === user.id))) throw new HttpError(400, 'Du bist schon angemeldet.');
-    E.addParticipant(t, { name: user.name, ...sharedContact(user, body), status: 'wartend', players: [{ id: user.id, name: user.name }], by: user.id });
+    E.addParticipant(t, { name: user.name, ...sharedContact(user, body), status: regStatus(t), players: [{ id: user.id, name: user.name }], by: user.id });
   });
 });
 // Turniercode: Wer ihn eingibt (nur mit Konto), darf das private Turnier sehen und sich anmelden
@@ -570,7 +571,7 @@ route('POST', '/api/turniere/:slug/anmelden', null, async ({ req, p, body }) => 
     if (!t.visible) throw new HttpError(404, 'Dieses Turnier gibt es nicht.');
     if (!t.regOpen || t.started) throw new HttpError(400, 'Die Anmeldung ist geschlossen.');
     if (!text(body.contact, 200)) throw new HttpError(400, 'Bitte gib an, wie wir dich erreichen.');
-    E.addParticipant(t, { name: body.name, contact: body.contact, status: 'wartend' });
+    E.addParticipant(t, { name: body.name, contact: body.contact, status: regStatus(t) });
   });
 });
 

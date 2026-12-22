@@ -419,6 +419,20 @@ for (const kind of ['SQLite', 'Postgres']) describe(kind, () => {
     assert.ok(!pub.includes('carl@example.org') && !pub.includes(doraDiscord));
   });
 
+  test('Automatische Bestätigung', async () => {
+    await anna('POST', '/api/turniere', { name: 'Auto Cup', visible: true, regOpen: true, autoConfirm: true, entrant: 'beides' });
+    const A = '/api/turniere/auto-cup';
+    assert.equal((await guest('GET', A)).data.autoConfirm, true);
+    assert.equal((await guest('POST', A + '/anmelden', { name: 'Gast', contact: 'g@example.org' })).status, 200);
+    assert.equal((await ben('POST', A + '/selbstanmeldung')).status, 200);
+    assert.deepEqual((await guest('GET', A)).data.participants.map((x) => x.name).sort(), ['Gast', 'ben'], 'sofort öffentlich sichtbar');
+    assert.equal((await anna('PUT', A, { autoConfirm: false })).status, 200);
+    assert.equal((await client('carl@example.org')('POST', A + '/selbstanmeldung')).status, 200);
+    const list = (await anna('GET', A)).data.participants;
+    assert.equal(list.find((x) => x.name === 'carl').status, 'wartend');
+    assert.equal(list.find((x) => x.name === 'ben').status, 'bestaetigt');
+  });
+
   test('Konto löschen', async () => {
     const eve = client('eve@example.org');
     const eveId = (await eve('GET', '/api/ich')).data.id;

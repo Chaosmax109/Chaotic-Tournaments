@@ -673,7 +673,7 @@ function node(t, m) {
 function registerForm(t) {
   if (full(t)) return h('section', { class: 'card narrow' }, h('h2', {}, 'Alle Plätze sind vergeben'), h('p', {}, 'Eine Anmeldung ist gerade nicht möglich.'));
   const box = h('section', { class: 'card narrow' }, h('h2', {}, 'Anmelden'),
-    h('p', { class: 'muted' }, `${places(t)}. Die Turnierleitung bestätigt deine Anmeldung.`),
+    h('p', { class: 'muted' }, `${places(t)}. ${t.autoConfirm ? 'Deine Anmeldung gilt sofort.' : 'Die Turnierleitung bestätigt deine Anmeldung.'}`),
     form(async (f) => {
       const ok = await run(() => api('POST', `/turniere/${t.slug}/anmelden`, { name: f.name.value, contact: f.contact.value, website: f.website.value }));
       if (ok) box.replaceChildren(h('h2', {}, 'Anmeldung ist da'), h('p', {}, 'Sobald die Turnierleitung sie bestätigt, erscheint der Name in der Teilnehmerliste.'));
@@ -956,7 +956,7 @@ async function wizard() {
     const t = {
       category: kind, game: game.name, variant: v.name, entrant: 'beides', teamSize: Math.max(v.teamSize, v.entrant === 'spieler' ? 2 : 1), scoreLabel: v.score, mode: v.mode,
       name: [game.name, v.name].filter(Boolean).join(' '), maxParticipants: 16, visible: true,
-      settings: { allowDraw: v.draw, matchMin: v.minutes, regOpen: true, fields: kind === 'irl' ? ['Feld 1', 'Feld 2'] : ['Station 1', 'Station 2'] },
+      settings: { allowDraw: v.draw, matchMin: v.minutes, regOpen: true, autoConfirm: true, fields: kind === 'irl' ? ['Feld 1', 'Feld 2'] : ['Station 1', 'Station 2'] },
     };
     step(4, 'Die wichtigsten Angaben', () => variantStep(kind, game), settingsForm(t, 'Turnier anlegen', async (values) => {
       let made;
@@ -1028,7 +1028,7 @@ function settingsForm(t, label, onsave, compact = false) {
   const more = [game, links, setup, points, schedule];
   return form(async (f) => {
     const v = Object.fromEntries(new FormData(f));
-    for (const k of ['visible', 'regOpen', 'allowDraw', 'thirdPlace', 'reset']) if (!f.elements[k].matches(':disabled')) v[k] = f.elements[k].checked;
+    for (const k of ['visible', 'regOpen', 'autoConfirm', 'allowDraw', 'thirdPlace', 'reset']) if (!f.elements[k].matches(':disabled')) v[k] = f.elements[k].checked;
     v.maxParticipants = f.elements.unlimited.checked ? 0 : Number(f.elements.maxParticipants.value);
     delete v.unlimited;
     if (v.fields !== undefined) v.fields = v.fields.split('\n');
@@ -1044,7 +1044,8 @@ function settingsForm(t, label, onsave, compact = false) {
       compact && modeField),
     field('Beschreibung', h('textarea', { name: 'description', rows: compact ? 2 : 4, maxlength: 3000, value: t.description ?? '' }), 'z. B. Regeln, Startgeld, Anfahrt'),
     check('Öffentlich (für alle sichtbar). Ohne Haken ist es privat: Beitritt nur mit Turniercode.', 'visible', t.visible ?? false),
-    check('Online-Anmeldung geöffnet', 'regOpen', s.regOpen ?? false)),
+    check('Online-Anmeldung geöffnet', 'regOpen', s.regOpen ?? false),
+    check('Anmeldungen automatisch bestätigen. Ohne Haken bestätigst du jede Anmeldung selbst.', 'autoConfirm', s.autoConfirm ?? false)),
   compact ? h('details', { class: 'more' }, h('summary', {}, 'Weitere Einstellungen'), more) : more,
   h('div', { class: 'row end' }, submit(label)));
 }
@@ -1321,7 +1322,7 @@ function accountRegister(t) {
     const done = t.mine?.some((x) => x.own && x.name === me.name) || (t.entrant === 'spieler' && t.mine?.length > 0);
     const share = shareBox();
     box.append(h('section', { class: 'card narrow' }, h('h2', {}, 'Selbst anmelden'),
-      h('p', { class: 'muted' }, `Du wirst als „${me.name}“ angemeldet. Die Turnierleitung bestätigt die Anmeldung.`),
+      h('p', { class: 'muted' }, `Du wirst als „${me.name}“ angemeldet. ${t.autoConfirm ? 'Die Anmeldung gilt sofort.' : 'Die Turnierleitung bestätigt die Anmeldung.'}`),
       !done && share.el,
       h('button', { class: 'primary', disabled: done, onclick: async () => { if (await run(() => api('POST', `/turniere/${t.slug}/selbstanmeldung`, share.value()), 'Angemeldet')) render(true); } },
         done ? 'Du bist angemeldet' : 'Jetzt anmelden')));
@@ -1350,7 +1351,7 @@ function accountRegister(t) {
     await drawPlayers();
     const share = shareBox();
     sec.replaceChildren(h('h2', {}, 'Mit Team anmelden'),
-      h('p', { class: 'muted' }, 'Wähle dein Team und wer mitspielt. Die Turnierleitung bestätigt die Anmeldung.'),
+      h('p', { class: 'muted' }, `Wähle dein Team und wer mitspielt. ${t.autoConfirm ? 'Die Anmeldung gilt sofort.' : 'Die Turnierleitung bestätigt die Anmeldung.'}`),
       form(async (f) => {
         const players = [...f.querySelectorAll('.pick input:checked')].map((x) => x.value);
         if (await run(() => api('POST', `/turniere/${t.slug}/teamanmeldung`, { team: teamId, players, ...share.value() }), 'Team angemeldet')) render(true);
