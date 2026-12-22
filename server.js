@@ -658,6 +658,8 @@ edit('PUT', '/spiele/:id/live', 'score', (t, { p, body }) => E.setLive(t, p.id, 
 edit('POST', '/punkte', 'score', (t, { body, user }) => { E.addPoints(t, body, user.name); });
 edit('DELETE', '/punkte/:id', 'score', (t, { p }) => E.removePoints(t, p.id));
 edit('POST', '/beenden', 'manage', (t, { body }) => E.closePoints(t, body.closed !== false));
+edit('POST', '/lobbys/:id/abschliessen', 'score', (t, { p }) => E.closeLobby(t, p.id));
+edit('POST', '/lobbys/rueckgaengig', 'manage', (t) => { E.undoLobby(t); });
 edit('PUT', '/spiele/:id/termin', 'manage', (t, { p, body }) => E.setSlot(t, p.id, body));
 
 // Helfer müssen sich einmal auf diesem Server angemeldet haben, damit man sie findet

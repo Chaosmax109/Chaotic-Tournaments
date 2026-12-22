@@ -51,7 +51,9 @@ const MODES = {
   doppelko: ['Doppel-K.-o.', 'Ausgeschieden ist man erst nach zwei Niederlagen'],
   schweizer: ['Schweizer System', 'Feste Rundenzahl, Gegner mit ähnlichem Punktestand'],
   punkte: ['Nach Punkten (Bestenliste)', 'Kein Spielplan: Alle sammeln Punkte für Aktionen, die Bestenliste entscheidet'],
+  lobbys: ['Lobby-Runden mit Verliererrunden', 'Viele spielen gleichzeitig in Lobbys (z. B. Bedwars). Die Besten nach Punkten kommen weiter, die anderen kämpfen in Verliererrunden um den Einzug ins Finale'],
 };
+const pointMode = (t) => t.mode === 'punkte' || t.mode === 'lobbys';
 const KINDS = { irl: ['IRL', 'Vor Ort: Sport, Kneipen- und Brettspiele'], gaming: ['Gaming', 'Online oder auf der LAN'] };
 const who = (t) => (t.entrant === 'spieler' ? 'Spieler' : t.entrant === 'beides' ? 'Teilnehmer' : 'Teams');
 const ENTRANTS = [['beides', 'Teams und Einzelspieler'], ['teams', 'Nur Teams'], ['spieler', 'Nur einzelne Spieler']];
@@ -458,7 +460,8 @@ function tournamentPage(first, tab = '', sub = '') {
   let t = first;
   const tabs = [['', 'Überblick']];
   if (t.started) {
-    if (t.mode !== 'punkte') tabs.push(['spielplan', 'Spielplan']);
+    if (!pointMode(t)) tabs.push(['spielplan', 'Spielplan']);
+    if (t.lobbys) tabs.push(['baum', 'Turnierbaum']);
     if (t.tables.length) tabs.push(['tabelle', t.mode === 'gruppen' ? 'Gruppen' : 'Tabelle']);
     if (t.matches.some((m) => !m.table)) tabs.push(['baum', 'Turnierbaum']);
   }
@@ -487,7 +490,7 @@ function tournamentPage(first, tab = '', sub = '') {
   const views = {
     '': () => overview(t),
     tabelle: () => h('div', { class: 'tables' }, t.tables.map((x) => table(t, x))),
-    baum: () => bracket(t),
+    baum: () => (t.lobbys ? lobbyTree(t) : bracket(t)),
     bestenliste: () => leaderboardPage(t),
     teilnehmer: () => {
       const list = t.participants.filter((p) => p.status !== 'wartend');
@@ -549,7 +552,8 @@ function overview(t) {
       h('p', {}, `${places(t)}.`), !full(t) && h('a', { class: 'button primary', href: `/t/${t.slug}/anmelden` }, 'Jetzt anmelden')),
     !t.started && !t.regOpen && h('section', { class: 'card' }, 'Das Turnier hat noch nicht begonnen. Der Spielplan erscheint hier, sobald es losgeht.'),
     t.points && t.started && leaderboardTable(t, 10),
-    t.mode !== 'punkte' && treeSection(t),
+    t.lobbys && lobbyTree(t, true),
+    !pointMode(t) && treeSection(t),
     matchList(t, 'Läuft gerade', ms.filter((m) => m.status === 'live'), multiDay),
     matchList(t, 'Als Nächstes', open.slice(0, 6), multiDay),
     matchList(t, 'Letzte Ergebnisse', ms.filter((m) => m.status === 'fertig').reverse().slice(0, 6), multiDay));
@@ -1041,7 +1045,10 @@ function settingsForm(t, label, onsave, compact = false) {
       only('gruppen', field('Anzahl Gruppen', num('groups', s.groups ?? 2, 1, 64))),
       only('gruppen', field('Weiter pro Gruppe', num('advance', s.advance ?? 2, 1, 8))),
       only('gruppen liga', field('Begegnungen', select('legs', [[1, 'Einmal'], [2, 'Hin- und Rückspiel']], s.legs ?? 1))),
-      only('schweizer', field('Anzahl Runden', num('rounds', s.rounds ?? 5, 1, 20)))),
+      only('schweizer', field('Anzahl Runden', num('rounds', s.rounds ?? 5, 1, 20))),
+      only('lobbys', field('Spieler pro Lobby', num('lobbySize', s.lobbySize ?? 8, 2, 100), 'So viele spielen gleichzeitig, z. B. 8 bei Bedwars solo')),
+      only('lobbys', field('Weiter pro Lobby', num('lobbyAdvance', s.lobbyAdvance ?? 4, 1, 99), 'Die mit den meisten Punkten. Bei kleineren Lobbys anteilig'))),
+    only('lobbys', check('Verliererrunden: Wer ausscheidet, kann sich über die Verliererrunden noch ins Finale spielen', 'loserRounds', s.loserRounds ?? true)),
     only('gruppen liga schweizer', check('Unentschieden ist erlaubt', 'allowDraw', s.allowDraw ?? true)),
     only('gruppen ko', check('Spiel um Platz 3', 'thirdPlace', s.thirdPlace ?? true)),
     only('doppelko', check('Entscheidungsspiel, falls der Sieger der Verliererrunde das Finale gewinnt', 'reset', s.reset ?? true)));
@@ -1065,7 +1072,7 @@ function settingsForm(t, label, onsave, compact = false) {
     hint.textContent = MODES[modeSel.value][1];
     setup.querySelectorAll('[data-modes]').forEach((el) => { el.hidden = !el.dataset.modes.split(' ').includes(modeSel.value); });
     points.hidden = !['gruppen', 'liga', 'schweizer'].includes(modeSel.value);
-    const onlyPoints = modeSel.value === 'punkte';
+    const onlyPoints = modeSel.value === 'punkte' || modeSel.value === 'lobbys';
     pointsOnBox.hidden = onlyPoints;
     schedule.hidden = onlyPoints;
   };
@@ -1089,7 +1096,7 @@ function settingsForm(t, label, onsave, compact = false) {
   const more = [game, links, setup, points, pointsSet, schedule];
   return form(async (f) => {
     const v = Object.fromEntries(new FormData(f));
-    for (const k of ['visible', 'regOpen', 'autoConfirm', 'pointsOn', 'allowDraw', 'thirdPlace', 'reset']) if (!f.elements[k].matches(':disabled')) v[k] = f.elements[k].checked;
+    for (const k of ['visible', 'regOpen', 'autoConfirm', 'pointsOn', 'allowDraw', 'thirdPlace', 'reset', 'loserRounds']) if (!f.elements[k].matches(':disabled')) v[k] = f.elements[k].checked;
     v.pointRules = rules.filter((r) => r.name.trim()).map((r) => ({ ...r, name: r.name.trim() }));
     v.maxParticipants = f.elements.unlimited.checked ? 0 : Number(f.elements.maxParticipants.value);
     delete v.unlimited;
@@ -1127,7 +1134,12 @@ function manage(root, get, sub = '') {
     href: `${BASE}/t/${t.slug}/verwalten${k && '/' + k}`, 'aria-current': k === sub ? 'page' : null,
   }, label)));
 
-  const onlyPoints = t.mode === 'punkte';
+  const onlyPoints = pointMode(t);
+  const lob = t.mode === 'lobbys';
+  const lobbyNow = () => {
+    const open = (t.lobbys?.rounds ?? []).filter((r) => !r.planned && r.lobbies.some((l) => !l.closed));
+    return open.length ? `Gerade läuft: ${open.map((r) => r.name).join(', ')}.` : '';
+  };
   const control = !t.started
     ? h('section', { class: 'card' }, h('h2', {}, 'Turnier starten'),
       h('p', {}, `${confirmed.length} ${who(t)} bestätigt. ${onlyPoints ? 'Beim Start schließt die Anmeldung, danach vergibst du Punkte.' : 'Beim Start werden Spielplan und Zeiten erstellt, die Anmeldung schließt.'}`),
@@ -1135,14 +1147,18 @@ function manage(root, get, sub = '') {
         h('a', { href: `${BASE}/t/${t.slug}/verwalten/teilnehmer` }, 'Zu den Anmeldungen')),
       h('button', { class: 'primary', onclick: () => act(() => api('POST', url + '/start'), 'Das Turnier läuft') }, onlyPoints ? 'Turnier starten' : 'Spielplan erstellen und starten'))
     : h('section', { class: 'card' }, h('h2', {}, 'Ablauf'),
-      onlyPoints
+      lob ? h('p', {}, t.finished ? 'Das Finale ist abgeschlossen, das Turnier ist beendet.' : `${lobbyNow()} Punkte vergibst und Lobbys schließt du unter „Punkte“ ab. Danach geht es automatisch in die nächste Runde.`)
+      : onlyPoints
         ? h('p', {}, t.finished ? 'Das Turnier ist beendet. Die Bestenliste steht fest.' : 'Das Turnier läuft. Punkte vergibst du unter „Punkte“, die Bestenliste aktualisiert sich live.')
         : h('p', {}, `${t.played} von ${t.total} Spielen gespielt${t.currentRound ? `, Runde ${t.currentRound} von ${t.rounds}` : ''}. Ergebnisse trägst du im Spielplan ein.`),
       h('div', { class: 'row' },
-        onlyPoints && !t.finished && h('button', { class: 'primary', onclick: async () => {
+        lob && t.lobbys?.canUndo && h('button', { onclick: async () => {
+          if (await ask('Letzten Lobby-Abschluss rückgängig machen?', 'Die zuletzt abgeschlossene Lobby ist wieder offen. Runden, die dadurch entstanden sind, werden entfernt.', 'Rückgängig')) act(() => api('POST', url + '/lobbys/rueckgaengig'), 'Rückgängig gemacht');
+        } }, 'Letzten Lobby-Abschluss rückgängig'),
+        t.mode === 'punkte' && !t.finished && h('button', { class: 'primary', onclick: async () => {
           if (await ask('Turnier beenden?', 'Danach lassen sich keine Punkte mehr vergeben. Die ersten drei der Bestenliste stehen auf dem Podium. Du kannst es später wieder öffnen.', 'Beenden')) act(() => api('POST', url + '/beenden'), 'Turnier beendet');
         } }, 'Turnier beenden'),
-        onlyPoints && t.finished && h('button', { onclick: () => act(() => api('POST', url + '/beenden', { closed: false }), 'Wieder geöffnet') }, 'Wieder öffnen'),
+        t.mode === 'punkte' && t.finished && h('button', { onclick: () => act(() => api('POST', url + '/beenden', { closed: false }), 'Wieder geöffnet') }, 'Wieder öffnen'),
         t.mode === 'schweizer' && !t.finished && h('button', { class: 'primary', disabled: !t.canDrawRound, onclick: () => act(() => api('POST', url + '/runde'), 'Nächste Runde ausgelost') }, 'Nächste Runde auslosen'),
         t.currentRound > 1 && h('button', { onclick: () => act(() => api('DELETE', url + '/runde'), 'Auslosung zurückgenommen') }, 'Letzte Auslosung zurücknehmen'),
         h('button', {
@@ -1258,12 +1274,61 @@ function rulesLegend(t) {
 const leaderboardPage = (t) => h('div', {}, leaderboardTable(t), t.points.players.length > 0 && playersBoard(t), rulesLegend(t), pointsFeed(t, false));
 
 // Punkte vergeben: Teilnehmer (und bei Teams den Spieler) wählen, dann auf die Aktion tippen
+/* ---------- Lobby-Runden ---------- */
+
+const RESULT = { weiter: 'kommt weiter', runter: 'in die Verliererrunde', raus: 'ausgeschieden', platz1: '1. Platz', platz2: '2. Platz', platz3: '3. Platz', final: '' };
+function lobbyBox(t, l, title = true) {
+  if (l.planned) {
+    return h('div', { class: 'lobby planned' }, title && h('h4', {}, l.name),
+      h('p', { class: 'muted' }, `${l.slots} Plätze${l.keep ? `, ${l.keep} kommen weiter` : ''}`));
+  }
+  return h('div', { class: `lobby ${l.closed ? 'closed' : 'open'}` },
+    title && h('h4', { class: 'row between' }, h('span', {}, l.name), h('small', {}, l.closed ? 'abgeschlossen' : 'läuft')),
+    h('ol', {}, l.rows.map((r, i) => h('li', { class: `${r.result ?? ''} ${!l.closed && l.keep && i === l.keep - 1 ? 'cut' : ''}`, title: RESULT[r.result] ?? '' },
+      h('span', { class: 'place' }, r.place), h('span', { class: 'grow' }, r.name), h('b', {}, r.points)))));
+}
+// Turnierbaum für Lobby-Runden: oben die Hauptrunden und das Finale, darunter die Verliererrunden
+function lobbyTree(t, compact = false) {
+  const L = t.lobbys;
+  const col = (r) => h('div', { class: `lcol ${r.bracket}` }, h('h3', {}, r.name, r.planned && h('small', {}, ' folgt')),
+    r.lobbies.map((l) => lobbyBox(t, l)));
+  const upper = L.rounds.filter((r) => r.bracket !== 'lower');
+  const lower = L.rounds.filter((r) => r.bracket === 'lower');
+  return h('section', { class: 'card ltree' },
+    h('div', { class: 'row between' }, h('h2', {}, 'Turnierbaum'), compact && h('a', { href: `${BASE}/t/${t.slug}/baum` }, 'Groß ansehen')),
+    h('p', { class: 'muted' }, `Je Lobby ${L.size} Plätze, die ${L.advance} mit den meisten Punkten kommen weiter.${L.loserRounds ? ' Wer verliert, spielt in den Verliererrunden um den Einzug ins Finale.' : ''}`),
+    h('div', { class: 'legend' }, h('span', { class: 'weiter' }, 'kommt weiter'), L.loserRounds && h('span', { class: 'runter' }, 'Verliererrunde'), h('span', { class: 'raus' }, 'ausgeschieden')),
+    h('h3', { class: 'lhead' }, 'Hauptrunden'),
+    h('div', { class: 'lrow' }, upper.map(col)),
+    lower.length > 0 && h('h3', { class: 'lhead' }, 'Verliererrunden'),
+    lower.length > 0 && h('div', { class: 'lrow' }, lower.map(col)));
+}
+
 function pointsDesk(get) {
   const t0 = get();
   let pid = '';
   let player = '';
+  let lid = '';
   const out = h('div', {});
-  const people = () => get().participants.filter((p) => p.status !== 'wartend');
+  const lob = t0.mode === 'lobbys';
+  // Lobby-Runden: nur offene Lobbys, Punkte gibt es pro Lobby
+  const openLobbies = () => (get().lobbys?.rounds ?? []).filter((r) => !r.planned)
+    .flatMap((r) => r.lobbies.filter((l) => !l.closed).map((l) => ({ ...l, label: r.lobbies.length > 1 ? `${r.name} · ${l.name}` : r.name, final: r.bracket === 'final' })));
+  const current = () => openLobbies().find((l) => l.id === lid);
+  const lobbySel = h('select', { 'aria-label': 'Lobby' });
+  const fillLobbies = () => {
+    const list = openLobbies();
+    if (!list.some((l) => l.id === lid)) lid = list[0]?.id ?? '';
+    lobbySel.replaceChildren(...list.map((l) => h('option', { value: l.id }, l.label)));
+    lobbySel.value = lid;
+  };
+  lobbySel.onchange = () => { lid = lobbySel.value; pid = ''; draw(); };
+  const people = () => {
+    const all = get().participants.filter((p) => p.status !== 'wartend');
+    if (!lob) return all;
+    const ids = (current()?.rows ?? []).map((r) => r.id);
+    return ids.map((id) => all.find((p) => p.id === id)).filter(Boolean);
+  };
   const who0 = h('select', { 'aria-label': 'Teilnehmer' });
   const playerSel = h('select', { 'aria-label': 'Spieler' });
   const countIn = h('input', { type: 'number', min: 1, max: 100, value: 1, class: 'count', 'aria-label': 'Anzahl' });
@@ -1285,20 +1350,39 @@ function pointsDesk(get) {
   const give = async (r) => {
     const count = Math.max(1, Math.min(100, Number(countIn.value) || 1));
     const name = player || who0.selectedOptions[0]?.textContent;
-    if (await run(() => api('POST', `/turniere/${t0.slug}/punkte`, { participant: pid, player, rule: r.id, count }), `${signed(r.points * count)} für ${name}`)) countIn.value = 1;
+    if (await run(() => api('POST', `/turniere/${t0.slug}/punkte`, { participant: pid, player, rule: r.id, count, ...(lob ? { lobby: lid } : {}) }), `${signed(r.points * count)} für ${name}`)) countIn.value = 1;
   };
-  const closed = () => !get().started || (get().mode === 'punkte' && get().finished);
+  const closed = () => !get().started || (pointMode(get()) && get().finished) || (lob && !current());
+  const finish = async () => {
+    const l = current();
+    if (!l) return;
+    const ahead = l.rows.slice(0, l.keep).map((r) => r.name).join(', ');
+    const msg = l.final ? `Die Platzierung im Finale steht dann fest: ${l.rows.slice(0, 3).map((r, i) => `${i + 1}. ${r.name}`).join(', ')}.`
+      : `Weiter kommen: ${ahead}. ${get().lobbys.loserRounds && !l.id.startsWith('V') ? 'Die anderen gehen in die Verliererrunde.' : 'Die anderen scheiden aus.'} Bei Gleichstand zählt die Setzung.`;
+    if (await ask(`${l.label} abschließen?`, msg, 'Abschließen')) run(() => api('POST', `/turniere/${t0.slug}/lobbys/${encodeURIComponent(l.id)}/abschliessen`), `${l.label} abgeschlossen`);
+  };
   const buttons = h('div', { class: 'pointbtns' });
   const drawButtons = () => buttons.replaceChildren(...get().points.rules.map((r) => h('button', { class: `pointbtn ${r.points < 0 ? 'minus' : ''}`, disabled: closed(), onclick: () => give(r) },
     h('span', {}, r.name), h('b', {}, signed(r.points)))));
   const desk = h('section', { class: 'card desk' }, h('h2', {}, 'Punkte vergeben'),
     h('p', { class: 'muted' }, 'Wähle, wer die Punkte bekommt, und tippe auf die Aktion. Die Bestenliste aktualisiert sich bei allen sofort.'),
-    h('div', { class: 'row wrap' }, field(t0.entrant === 'spieler' ? 'Spieler' : 'Teilnehmer', who0), playerField, field('Anzahl', countIn)),
-    buttons);
+    h('div', { class: 'row wrap' }, lob && field('Lobby', lobbySel), field(t0.entrant === 'spieler' ? 'Spieler' : 'Teilnehmer', who0), playerField, field('Anzahl', countIn)),
+    buttons,
+    lob && h('div', { class: 'row end' }, h('button', { class: 'primary', onclick: finish, 'data-close': '' }, 'Lobby abschließen')));
   const draw = () => {
     const t = get();
+    if (lob) fillLobbies();
     fillPeople();
     drawButtons();
+    const closeBtn = desk.querySelector('[data-close]');
+    if (closeBtn) closeBtn.disabled = closed();
+    if (lob) {
+      const l = current();
+      const note = !t.started ? 'Punkte vergibst du, sobald das Turnier läuft.' : t.finished ? 'Das Finale ist abgeschlossen, das Turnier ist beendet.' : !l ? 'Gerade ist keine Lobby offen.' : '';
+      out.replaceChildren(...[note && h('p', { class: 'notice' }, note), l && h('section', { class: 'card' }, h('h2', {}, `Stand ${l.label}`), lobbyBox(t, l, false)),
+        t.lobbys && lobbyTree(t, true), pointsFeed(t, t.canScore)].filter(Boolean));
+      return;
+    }
     const note = !t.started ? 'Punkte vergibst du, sobald das Turnier läuft.' : closed() ? 'Das Turnier ist beendet. Zum Weitermachen unter „Übersicht“ wieder öffnen.' : '';
     out.replaceChildren(...[note && h('p', { class: 'notice' }, note), leaderboardTable(t), t.points.players.length > 0 && playersBoard(t), pointsFeed(t, t.canScore)].filter(Boolean));
   };
@@ -1842,7 +1926,8 @@ function beamer(first) {
       list.push(() => leaderboardTable(t, 12));
       if (t.points.players.length) list.push(() => playersBoard(t, 12));
     }
-    if (t.podium.length || t.mode === 'punkte') { /* kein Spielplan */ } else {
+    if (t.lobbys) list.push(() => lobbyTree(t, true));
+    if (t.podium.length || pointMode(t)) { /* kein Spielplan */ } else {
       list.push(() => h('div', { class: 'duo' },
         h('div', {}, matchList(t, 'Läuft gerade', now.slice(0, 6)), matchList(t, 'Als Nächstes', open.slice(0, Math.max(2, 6 - now.length)))),
         h('div', {}, matchList(t, 'Letzte Ergebnisse', done.slice(0, 6)))));

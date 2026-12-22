@@ -44,7 +44,7 @@ function checkSchedule(t) {
 }
 
 test('Alle Modi laufen für viele Teilnehmerzahlen bis zum Ende durch', () => {
-  for (const mode of E.MODES.filter((m) => m !== 'punkte')) for (let n = 3; n <= 33; n++) {
+  for (const mode of E.MODES.filter((m) => m !== 'punkte' && m !== 'lobbys')) for (let n = 3; n <= 33; n++) {
     const opts = { mode, groups: n >= 12 ? 3 : n >= 4 ? 2 : 1, rounds: Math.min(5, n - 1), fields: ['1', '2', '3'] };
     const t = make(n, opts);
     E.startTournament(t);
@@ -60,7 +60,7 @@ test('Alle Modi laufen für viele Teilnehmerzahlen bis zum Ende durch', () => {
 });
 
 test('Der Stärkste gewinnt, Setzliste stimmt', () => {
-  for (const mode of E.MODES.filter((m) => m !== 'punkte')) for (const n of [4, 7, 8, 13, 16]) {
+  for (const mode of E.MODES.filter((m) => m !== 'punkte' && m !== 'lobbys')) for (const n of [4, 7, 8, 13, 16]) {
     const t = make(n, { mode, rounds: Math.ceil(Math.log2(n)) });
     E.startTournament(t);
     const v = playAll(t, lower);
@@ -253,4 +253,60 @@ test('Punkte-Turnier: Bestenliste, Gleichstand, Beenden', () => {
   assert.equal(E.view(t).podium.length, 3);
   E.resetTournament(t);
   assert.equal(t.pointLog.length, 0);
+});
+
+test('Lobby-Runden mit Verliererrunden', () => {
+  const t = E.newTournament({ name: 'BW', mode: 'lobbys', maxParticipants: 0, pointRules: [{ name: 'Kill', points: 1 }] });
+  for (let i = 1; i <= 32; i++) E.addParticipant(t, { name: `P${i}` });
+  assert.throws(() => E.closeLobby(t, 'R1-A'), E.UserError);
+  E.startTournament(t);
+  let v = E.view(t, true).lobbys;
+  // Der ganze Ablauf ist von Anfang an sichtbar
+  assert.deepEqual(v.rounds.map((r) => [r.name, r.planned, r.lobbies.length]), [
+    ['Runde 1', false, 4], ['Runde 2', true, 2], ['Verliererrunde 1', true, 2], ['Runde 3', true, 1],
+    ['Verliererrunde 2', true, 2], ['Verliererrunde 3', true, 1], ['Verliererrunde 4', true, 1], ['Finale', true, 1]]);
+  assert.ok(v.rounds[0].lobbies.every((l) => l.rows.length === 8));
+  const lobbyA = t.lobby.rounds[0].lobbies[0];
+  const last = lobbyA.pids.at(-1);
+  // Punkte nur in der eigenen, offenen Lobby
+  assert.throws(() => E.addPoints(t, { participant: last, rule: 'kill' }), E.UserError);
+  assert.throws(() => E.addPoints(t, { participant: t.lobby.rounds[0].lobbies[1].pids[0], rule: 'kill', lobby: lobbyA.id }), E.UserError);
+  E.addPoints(t, { participant: last, rule: 'kill', count: 5, lobby: lobbyA.id });
+  E.closeLobby(t, lobbyA.id);
+  assert.throws(() => E.addPoints(t, { participant: last, rule: 'kill', lobby: lobbyA.id }), E.UserError);
+  v = E.view(t, true).lobbys;
+  const rows = v.rounds[0].lobbies[0].rows;
+  assert.equal(rows[0].id, last, 'meiste Punkte vorne');
+  assert.deepEqual(rows.map((r) => r.result), ['weiter', 'weiter', 'weiter', 'weiter', 'runter', 'runter', 'runter', 'runter']);
+  // Rückgängig öffnet die Lobby wieder
+  E.undoLobby(t);
+  assert.equal(t.lobby.rounds[0].lobbies[0].closed, false);
+  // Alles durchspielen: Verlierer aus Runde 1 können über die Verliererrunden ins Finale
+  const winners = new Set();
+  for (let guard = 0; !t.closed && guard < 40; guard++) {
+    for (const r of t.lobby.rounds) for (const l of r.lobbies) if (!l.closed) {
+      E.addPoints(t, { participant: l.pids.at(-1), rule: 'kill', lobby: l.id });
+      if (r.id === 'R1') winners.add(l.pids.at(-1));
+      E.closeLobby(t, l.id);
+    }
+  }
+  const out = E.view(t, true);
+  assert.equal(out.finished, true);
+  assert.equal(out.podium.length, 3);
+  const final = t.lobby.rounds.find((r) => r.bracket === 'final').lobbies[0].pids;
+  assert.equal(final.length, 8);
+  const lowerIn = new Set(t.lobby.rounds.filter((r) => r.bracket === 'lower').flatMap((r) => r.lobbies.flatMap((l) => l.pids)));
+  assert.ok(final.some((id) => lowerIn.has(id)), 'aus den Verliererrunden kommt jemand ins Finale');
+  assert.throws(() => E.undoLobby({ ...t, lobby: { ...t.lobby, undo: [] } }), E.UserError);
+});
+
+test('Lobby-Runden ohne Verliererrunden und kleine Felder', () => {
+  const small = E.newTournament({ name: 'S', mode: 'lobbys', pointRules: [{ name: 'Kill', points: 1 }] });
+  for (let i = 1; i <= 6; i++) E.addParticipant(small, { name: `P${i}` });
+  E.startTournament(small);
+  assert.deepEqual(E.view(small).lobbys.rounds.map((r) => r.name), ['Finale'], 'passt alles in eine Lobby, ist es gleich das Finale');
+  const t = E.newTournament({ name: 'O', mode: 'lobbys', lobbySize: 4, lobbyAdvance: 2, loserRounds: false, pointRules: [{ name: 'Kill', points: 1 }] });
+  for (let i = 1; i <= 16; i++) E.addParticipant(t, { name: `P${i}` });
+  E.startTournament(t);
+  assert.deepEqual(E.view(t).lobbys.rounds.map((r) => [r.name, r.lobbies.length]), [['Runde 1', 4], ['Runde 2', 2], ['Finale', 1]]);
 });

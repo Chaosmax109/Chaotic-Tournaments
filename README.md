@@ -67,6 +67,7 @@ Dafür muss im zentralen Supabase-Projekt einmal die Datei [`supabase/konto-loes
 - Jedes Spiel hat Standard-Punkte, zum Beispiel Minecraft: Kill 1, Final Kill 3, Bett zerstört 5. Counter-Strike 2: Kill 2, Assist 1, Headshot 1. Der Betreiber ändert sie in der Spieleliste, jede Turnierleitung pro Turnier unter Einstellungen.
 - Punkte vergeben Turnierleitung und Helfer unter **Verwalten → Punkte**. Bei Teams geht das auch pro Spieler, dann gibt es zusätzlich „Beste Spieler“. Jeder Eintrag lässt sich rückgängig machen.
 - Die Bestenliste mit allen Teilnehmern aktualisiert sich live auf der Turnierseite, der Zuschauerseite und dem Beamer.
+- **Lobby-Runden mit Verliererrunden** (z. B. Bedwars solo mit 32 Spielern): Alle werden auf Lobbys verteilt (Standard 8 Plätze, 4 kommen weiter, beides einstellbar). Wer in seiner Lobby die meisten Punkte holt, kommt weiter, die anderen spielen in den Verliererrunden um den Einzug ins Finale. Punkte gibt es pro Lobby, Leitung oder Helfer schließen eine Lobby ab, danach geht es automatisch weiter. Der Turnierbaum zeigt von Anfang an alle Runden mit den Spielern und kommenden Lobbys.
 - **Verwalten** ist in Untertabs aufgeteilt: Übersicht, Teilnehmer bzw. Teams, Punkte, Helfer und Einstellungen.
 
 ## Private Turniere

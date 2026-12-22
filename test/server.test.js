@@ -438,6 +438,30 @@ for (const kind of ['SQLite', 'Postgres']) describe(kind, () => {
     assert.equal(list.find((x) => x.name === 'ben').status, 'bestaetigt');
   });
 
+  test('Lobby-Runden: Punkte pro Lobby, Abschließen und Rückgängig', async () => {
+    await anna('POST', '/api/turniere', { name: 'Bedwars Solo', category: 'gaming', game: 'Minecraft', mode: 'lobbys', lobbySize: 4, lobbyAdvance: 2, visible: true, maxParticipants: 0 });
+    const B = '/api/turniere/bedwars-solo';
+    assert.equal((await anna('POST', B + '/teilnehmer', { names: Array.from({ length: 8 }, (_, i) => `S${i + 1}`) })).status, 200);
+    assert.equal((await anna('POST', B + '/start')).status, 200);
+    let t = (await guest('GET', B)).data;
+    assert.deepEqual(t.lobbys.rounds.map((r) => r.name), ['Runde 1', 'Runde 2', 'Verliererrunde 1', 'Verliererrunde 2', 'Finale']);
+    const [a] = t.lobbys.rounds[0].lobbies;
+    const top = a.rows[3].id;
+    assert.equal((await anna('POST', B + '/punkte', { participant: top, rule: 'kill', count: 2 })).status, 400, 'ohne Lobby geht es nicht');
+    const dora = client('dora@example.org');
+    await dora('GET', '/api/ich');
+    assert.equal((await anna('POST', B + '/helfer', { who: 'dora@example.org' })).status, 200);
+    assert.equal((await dora('POST', B + '/punkte', { participant: top, rule: 'kill', count: 2, lobby: a.id })).status, 200);
+    assert.equal((await dora('POST', `${B}/lobbys/${a.id}/abschliessen`)).status, 200, 'Helfer schließen Lobbys ab');
+    t = (await guest('GET', B)).data;
+    assert.equal(t.lobbys.rounds[0].lobbies[0].rows[0].id, top);
+    assert.equal(t.lobbys.rounds[0].lobbies[0].rows[0].result, 'weiter');
+    assert.equal((await dora('POST', B + '/lobbys/rueckgaengig')).status, 403, 'Rückgängig nur für die Leitung');
+    assert.equal((await anna('POST', B + '/lobbys/rueckgaengig')).status, 200);
+    t = (await guest('GET', B)).data;
+    assert.equal(t.lobbys.rounds[0].lobbies[0].closed, false);
+  });
+
   test('Punkte für Aktionen und Bestenliste', async () => {
     const cat = (await guest('GET', '/api/katalog')).data;
     const mc = cat.gaming.find((g) => g.name === 'Minecraft').points;

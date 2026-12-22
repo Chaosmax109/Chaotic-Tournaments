@@ -553,3 +553,30 @@ input.codeinput { font: 700 1.4rem ui-monospace, Consolas, monospace; letter-spa
 .chips { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: .4rem; }
 .chips li { border: 1px solid var(--line); border-radius: 999px; padding: .3rem .8rem; display: inline-flex; gap: .5rem; }
 @media (prefers-reduced-motion: reduce) { .livedot::before { animation: none; } }
+
+/* Lobby-Runden */
+.ltree .lrow { display: flex; gap: 1rem; overflow-x: auto; padding-bottom: .5rem; align-items: flex-start; }
+.ltree .lhead { margin: 1rem 0 .5rem; font-size: .95rem; color: var(--muted); }
+.lcol { min-width: 220px; flex: 0 0 220px; display: grid; gap: .6rem; }
+.lcol > h3 { margin: 0; font-size: .95rem; }
+.lcol > h3 small { color: var(--muted); font-weight: 500; }
+.lcol.final .lobby { border-color: #d4a017; }
+.lobby { border: 1px solid var(--line, #e3e6ef); border-radius: 12px; padding: .5rem .6rem; background: var(--card, #fff); }
+.lobby.planned { border-style: dashed; opacity: .75; }
+.lobby.open { box-shadow: 0 0 0 2px rgba(79, 70, 229, .25); }
+.lobby h4 { margin: 0 0 .3rem; font-size: .85rem; }
+.lobby h4 small { color: var(--muted); font-weight: 500; }
+.lobby ol { list-style: none; margin: 0; padding: 0; }
+.lobby li { display: flex; gap: .5rem; align-items: center; padding: .2rem .35rem; border-radius: 6px; font-size: .9rem; }
+.lobby li .place { width: 1.4rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.lobby li b { font-variant-numeric: tabular-nums; }
+.lobby li.cut { border-bottom: 2px dashed rgba(79, 70, 229, .45); border-radius: 0; }
+.lobby li.weiter, .legend .weiter { background: rgba(16, 185, 129, .14); }
+.lobby li.runter, .legend .runter { background: rgba(245, 158, 11, .16); }
+.lobby li.raus, .legend .raus { background: rgba(148, 163, 184, .18); color: var(--muted); }
+.lobby li.platz1 { background: rgba(212, 160, 23, .25); font-weight: 600; }
+.lobby li.platz2 { background: rgba(148, 163, 184, .28); }
+.lobby li.platz3 { background: rgba(180, 110, 60, .2); }
+.legend { display: flex; gap: .5rem; flex-wrap: wrap; font-size: .8rem; margin: .3rem 0 .2rem; }
+.legend span { padding: .15rem .5rem; border-radius: 999px; }
+.card > .lobby { max-width: 460px; }
